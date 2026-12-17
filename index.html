@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pericopal: starter packs for sermon prep</title>
-<meta name="description" content="Starter packs for sermon prep: the readings, past sermons, podcasts and commentary for each Sunday of the LSB three-year lectionary, in open Semble collections.">
+<title>Pericopal: resource collections for sermon prep</title>
+<meta name="description" content="Resource collections for sermon prep: the readings, past sermons, podcasts and commentary for each Sunday of the LSB three-year lectionary.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="avatar.png">
-<meta property="og:title" content="Pericopal: starter packs for sermon prep">
-<meta property="og:description" content="The readings, past sermons, podcasts and commentary for each Sunday, in open collections anyone can add to.">
+<meta property="og:title" content="Pericopal: resource collections for sermon prep">
+<meta property="og:description" content="The readings, past sermons, podcasts and commentary for each Sunday of the LSB three-year lectionary.">
 <meta property="og:image" content="https://pericopal.app/avatar.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,14 +83,13 @@
     </svg>
     <div>
       <h1>Pericopal</h1>
-      <p class="tag">Starter packs for sermon prep</p>
+      <p class="tag">Resource collections for sermon prep</p>
     </div>
   </header>
 
   <main id="home">
     <section class="intro">
       <p>Sermon prep usually starts in the same few places. Each week, Pericopal gathers them for the coming Sunday's readings in the LSB three-year lectionary: the texts, past sermons, podcasts and commentary, with a collection for each reading.</p>
-      <p>Every collection is open on Semble. If something helped your prep, add it there, and the next preacher who comes to these texts starts with it too.</p>
     </section>
 
     <section>
@@ -104,7 +103,7 @@
     <a class="back" id="back" href="#">← Recent collections</a>
     <h2 class="ctitle" id="ctitle">Loading…</h2>
     <p class="cdesc" id="cdesc" hidden></p>
-    <p class="cmeta"><span id="ccount" hidden></span><a id="csemble" href="#">Add a link on Semble →</a></p>
+    <p class="cmeta"><span id="ccount" hidden></span><a id="csemble" href="#">Open on Semble →</a></p>
     <div id="cbody"><p class="status">Loading links…</p></div>
   </main>
 
@@ -308,6 +307,25 @@
     return items;
   }
 
+  // Sites label themselves inconsistently (1517 vs 1517.org); use one name per source.
+  const SOURCES = {
+    "1517.org": "1517",
+    "mbird.com": "Mockingbird",
+    "ref.ly": "Logos",
+    "logos.com": "Logos",
+    "biblegateway.com": "Bible Gateway",
+    "concordiatheology.org": "Concordia Theology"
+  };
+  function sourceLabel(host, siteName) {
+    if (host === "scholar.csl.edu") {
+      // e.g. "Chapel Sermons Academic Year 2024-2025" -> "Concordia Seminary · Chapel Sermons 2024-2025"
+      const series = (siteName || "").replace(/\s*Academic Year\s*/i, " ").trim();
+      return series ? `Concordia Seminary · ${series}` : "Concordia Seminary";
+    }
+    if (SOURCES[host]) return SOURCES[host];
+    return siteName || host;
+  }
+
   function linkCard(it) {
     const c = it.card.content, m = c.metadata || {};
     const li = el("li"), a = el("a");
@@ -330,7 +348,7 @@
       a.appendChild(el("p", "title", "All the readings"));
       a.appendChild(el("p", "desc", gw.refs));
     } else {
-      a.appendChild(el("p", "site", m.siteName || host));
+      a.appendChild(el("p", "site", sourceLabel(host, m.siteName)));
       a.appendChild(el("p", "title", m.title || c.url));
       if (m.description) a.appendChild(el("p", "desc clamp", m.description));
     }
@@ -446,7 +464,7 @@
     parent = null;
     $("detail").hidden = true;
     $("home").hidden = false;
-    document.title = "Pericopal: starter packs for sermon prep";
+    document.title = "Pericopal: resource collections for sermon prep";
     loadHome();
   }
 
