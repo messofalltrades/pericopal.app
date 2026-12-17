@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pericopal: Sermon Research</title>
-<meta name="description" content="Open research starter packs for preachers, one Semble collection per Sunday of the LSB three-year lectionary.">
+<title>Pericopal: starter packs for sermon prep</title>
+<meta name="description" content="Starter packs for sermon prep: the readings, past sermons, podcasts and commentary for each Sunday of the LSB three-year lectionary, in open Semble collections.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="avatar.png">
-<meta property="og:title" content="Pericopal: Sermon Research">
-<meta property="og:description" content="Open research starter packs for preachers, one Semble collection per Sunday.">
+<meta property="og:title" content="Pericopal: starter packs for sermon prep">
+<meta property="og:description" content="The readings, past sermons, podcasts and commentary for each Sunday, in open collections anyone can add to.">
 <meta property="og:image" content="https://pericopal.app/avatar.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,7 +28,7 @@
   header svg { width: 88px; height: 88px; flex: none; border: 1px solid var(--line); border-radius: 50%; }
   h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.1; margin: 0; }
   h1 em { color: var(--blue); }
-  .tag { margin: 6px 0 0; color: var(--muted); font-style: italic; }
+  .tag { margin: 6px 0 0; color: var(--muted); font-style: italic; font-size: 17px; }
 
   .intro { margin: 0 0 36px; padding: 18px 20px; background: var(--card);
            border: 1px solid var(--line); border-left: 0; border-radius: 6px;
@@ -63,6 +63,9 @@
   .site { margin: 0 0 2px; font-size: 12px; color: var(--muted); text-transform: none; }
   .desc.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .by { color: var(--gold); font-style: normal; font-weight: 700; }
+  .sec { font-size: 15px; margin: 28px 0 4px; }
+  .sec + .hint { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+  .open { color: var(--blue); font-style: normal; }
   [hidden] { display: none !important; }
 
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
@@ -79,15 +82,15 @@
       <polygon points="34.25,19.25 43.75,19.25 43.75,82 39,76.5 34.25,82" fill="#c9a23a" stroke="#2f4a8a" stroke-width="2.5"/>
     </svg>
     <div>
-      <h1>Pericopal: <em>Sermon Research</em></h1>
-      <p class="tag">Research starter packs for preachers</p>
+      <h1>Pericopal</h1>
+      <p class="tag">Starter packs for sermon prep</p>
     </div>
   </header>
 
   <main id="home">
     <section class="intro">
-      <p>Each week Pericopal opens a Semble collection for an upcoming Sunday's readings, seeded with a few starting sources.</p>
-      <p>The collections are open: if something helped your prep, add it so the next preacher finds it too.</p>
+      <p>Sermon prep usually starts in the same few places. Each week, Pericopal gathers them for the coming Sunday's readings in the LSB three-year lectionary: the texts, past sermons, podcasts and commentary, with a collection for each reading.</p>
+      <p>Every collection is open on Semble. If something helped your prep, add it there, and the next preacher who comes to these texts starts with it too.</p>
     </section>
 
     <section>
@@ -98,11 +101,11 @@
   </main>
 
   <main id="detail" hidden>
-    <a class="back" href="#">← Recent collections</a>
+    <a class="back" id="back" href="#">← Recent collections</a>
     <h2 class="ctitle" id="ctitle">Loading…</h2>
     <p class="cdesc" id="cdesc" hidden></p>
-    <p class="cmeta"><span id="ccount" hidden></span><a id="csemble" href="#">Open on Semble →</a></p>
-    <ul id="cards"><li class="status">Loading links…</li></ul>
+    <p class="cmeta"><span id="ccount" hidden></span><a id="csemble" href="#">Add a link on Semble →</a></p>
+    <div id="cbody"><p class="status">Loading links…</p></div>
   </main>
 
   <footer>
@@ -116,12 +119,17 @@
   const HANDLE = "pericopal.app";
   const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
   const PAGE = 12;
-  // Weekly sermon-queue collections stay off this page. Set to null to show everything.
-  const HIDE_PATTERN = /^Joel's Sermon Queue/i;
+  // Kept off the home list: the weekly sermon queues, and the per-reading collections
+  // (those are reached from each Sunday's overview).
+  const HIDE_PATTERN = /^(Joel's Sermon Queue|(OT|Ps|Ep|Go) \d{4}-\d{2}-\d{2})/i;
   // Pericopal's data server, known ahead of time; other accounts are looked up.
   const KNOWN_PDS = "https://brittlegill.us-west.host.bsky.network";
-  // Public backlink index, used to find cards anyone has added to a collection.
+  // Public backlink index, used to find links anyone has added to a collection.
   const CONSTELLATION = "https://constellation.microcosm.blue";
+
+  const READINGS = { OT: "Old Testament", Ps: "Psalm", Ep: "Epistle", Go: "Gospel" };
+  const READING_ORDER = ["OT", "Ps", "Ep", "Go"];
+  const READING_NAME = /^(OT|Ps|Ep|Go) \d{4}-\d{2}-\d{2} /;
 
   const $ = id => document.getElementById(id);
   const fmtDate = iso => new Date(iso).toLocaleDateString(undefined,
@@ -140,6 +148,22 @@
     return r.json();
   }
 
+  // Descriptions on Semble carry instructions meant for Semble; the page explains those itself.
+  function cleanDesc(d) {
+    return (d || "")
+      .replace(/\s*Start with the readings[^.]*\.\s*/g, " ")
+      .replace(/\s*(Open collection|Those are open):\s*add what helped your prep\.?\s*/gi, " ")
+      .trim();
+  }
+
+  // "Go 2026-12-31 New Year's Eve" + "Luke 12:35-40 · New Year's Eve, ..." -> reading info
+  function readingInfo(name, desc) {
+    const m = (name || "").match(READING_NAME);
+    if (!m) return null;
+    const parts = (desc || "").split(" · ");
+    return { code: m[1], label: READINGS[m[1]], ref: parts[0].trim(), day: cleanDesc(parts.slice(1).join(" · ")) };
+  }
+
   // ---- identities ----
   const idCache = { [DID]: Promise.resolve({ pds: KNOWN_PDS, handle: HANDLE }) };
   function identity(did) {
@@ -155,10 +179,17 @@
     return idCache[did];
   }
 
-  async function getRecord(uri) {
-    const [, , did, coll, rkey] = uri.split("/");
-    const { pds } = await identity(did);
-    return getJson(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=${coll}&rkey=${rkey}`);
+  const recCache = {};
+  function getRecord(uri) {
+    if (!recCache[uri]) {
+      recCache[uri] = (async () => {
+        const [, , did, coll, rkey] = uri.split("/");
+        const { pds } = await identity(did);
+        return getJson(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=${coll}&rkey=${rkey}`);
+      })();
+      recCache[uri].catch(() => { delete recCache[uri]; });
+    }
+    return recCache[uri];
   }
 
   // ---- home: recent collections ----
@@ -171,8 +202,7 @@
         `&collection=network.cosmik.collection&limit=50` +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
       const data = await getJson(url);
-      buffer.push(...(data.records || []).filter(r =>
-        !(HIDE_PATTERN && HIDE_PATTERN.test(r.value?.name || ""))));
+      buffer.push(...(data.records || []).filter(r => !HIDE_PATTERN.test(r.value?.name || "")));
       if (!data.cursor || !data.records?.length) done = true;
       cursor = data.cursor || "";
     }
@@ -185,9 +215,9 @@
       const li = el("li"), a = el("a");
       a.href = `#c/${rkey}`;
       a.appendChild(el("p", "title", v.name || "Untitled collection"));
-      if (v.description) a.appendChild(el("p", "desc", v.description));
-      a.appendChild(el("p", "meta",
-        fmtDate(v.createdAt) + (v.accessType === "OPEN" ? " · open collection" : "")));
+      const d = cleanDesc(v.description);
+      if (d) a.appendChild(el("p", "desc", d));
+      a.appendChild(el("p", "meta", fmtDate(v.createdAt)));
       li.appendChild(a);
       list.appendChild(li);
     }
@@ -217,12 +247,12 @@
     }
   }
 
-  // ---- detail: one collection's links ----
+  // ---- detail: one collection ----
   const SEMBLE_COLL = /^https:\/\/semble\.so\/profile\/pericopal\.app\/collections\/([a-z0-9]+)\/?$/i;
   let detailToken = 0;
+  let parent = null; // the overview a reading collection was opened from: { rkey, name }
 
   async function linkUris(collUri) {
-    // Everyone's links to this collection, from the backlink index.
     try {
       const uris = [];
       let cur = "";
@@ -237,7 +267,6 @@
       }
       return uris;
     } catch (e) {
-      // Fallback: only the links Pericopal itself made.
       console.warn("Backlink index unavailable, showing Pericopal's own links only", e);
       const uris = [];
       let cur = "";
@@ -253,92 +282,156 @@
     }
   }
 
+  async function loadItems(collUri) {
+    const uris = await linkUris(collUri);
+    const links = (await Promise.allSettled(uris.map(getRecord)))
+      .filter(r => r.status === "fulfilled").map(r => r.value.value);
+    const seen = new Set();
+    const items = (await Promise.allSettled(links.map(async l => {
+      const cardUri = l.card?.uri;
+      if (!cardUri || seen.has(cardUri)) return null;
+      seen.add(cardUri);
+      const card = (await getRecord(cardUri)).value;
+      if (card?.type !== "URL" || !card.content?.url) return null;
+      const inner = card.content.url.match(SEMBLE_COLL);
+      let sub = null;
+      if (inner) {
+        try {
+          const rec = await getRecord(`at://${DID}/network.cosmik.collection/${inner[1]}`);
+          sub = { rkey: inner[1], name: rec.value?.name, desc: rec.value?.description };
+        } catch (e) { sub = { rkey: inner[1] }; }
+      }
+      return { card, sub, addedAt: l.addedAt || l.createdAt, adder: l.addedBy || cardUri.split("/")[2] };
+    }))).filter(r => r.status === "fulfilled" && r.value).map(r => r.value);
+    // Newest first, so later contributions sit above the seed pack.
+    items.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
+    return items;
+  }
+
+  function linkCard(it) {
+    const c = it.card.content, m = c.metadata || {};
+    const li = el("li"), a = el("a");
+    a.href = c.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    let host = "";
+    try { host = new URL(c.url).hostname.replace(/^www\./, ""); } catch (e) {}
+    a.appendChild(el("p", "site", m.siteName || host));
+    a.appendChild(el("p", "title", m.title || c.url));
+    if (m.description) a.appendChild(el("p", "desc clamp", m.description));
+    const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
+    if (it.adder !== DID) {
+      const by = el("span", "by", "");
+      meta.appendChild(document.createTextNode(" · by "));
+      meta.appendChild(by);
+      identity(it.adder).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
+    }
+    a.appendChild(meta);
+    li.appendChild(a);
+    return li;
+  }
+
+  function collectionCard(sub, parentInfo) {
+    const li = el("li"), a = el("a");
+    a.href = `#c/${sub.rkey}`;
+    a.addEventListener("click", () => { parent = parentInfo; });
+    const r = readingInfo(sub.name, sub.desc);
+    if (r) {
+      a.appendChild(el("p", "site", r.label));
+      a.appendChild(el("p", "title", r.ref));
+    } else {
+      a.appendChild(el("p", "site", "Collection"));
+      a.appendChild(el("p", "title", sub.name || "Collection"));
+    }
+    a.appendChild(el("p", "meta open", "Open this reading's collection →"));
+    li.appendChild(a);
+    return li;
+  }
+
+  function section(title, hint, nodes) {
+    const frag = document.createDocumentFragment();
+    frag.appendChild(el("h3", "sec", title));
+    if (hint) frag.appendChild(el("p", "hint", hint));
+    const ul = el("ul");
+    nodes.forEach(n => ul.appendChild(n));
+    frag.appendChild(ul);
+    return frag;
+  }
+
   async function showDetail(rkey) {
     const token = ++detailToken;
     $("home").hidden = true;
     $("detail").hidden = false;
     window.scrollTo(0, 0);
-    const cards = $("cards");
+    const body = $("cbody");
+    const back = $("back");
+    if (parent && parent.rkey !== rkey) {
+      back.href = `#c/${parent.rkey}`;
+      back.textContent = `← ${parent.name || "Back"}`;
+    } else {
+      back.href = "#";
+      back.textContent = "← Recent collections";
+    }
     $("ctitle").textContent = "Loading…";
     $("cdesc").hidden = true;
-    $("ccount").textContent = ""; $("ccount").hidden = true;
+    $("ccount").hidden = true;
     $("csemble").href = `https://semble.so/profile/${HANDLE}/collections/${rkey}`;
-    cards.innerHTML = "";
-    cards.appendChild(el("li", "status", "Loading links…"));
+    body.innerHTML = "";
+    body.appendChild(el("p", "status", "Loading links…"));
 
     const collUri = `at://${DID}/network.cosmik.collection/${rkey}`;
     try {
-      const [coll, uris] = await Promise.all([getRecord(collUri), linkUris(collUri)]);
+      const [coll, items] = await Promise.all([getRecord(collUri), loadItems(collUri)]);
       if (token !== detailToken) return;
       const v = coll.value || {};
-      $("ctitle").textContent = v.name || "Untitled collection";
-      document.title = `${v.name || "Collection"} · Pericopal`;
-      if (v.description) { $("cdesc").textContent = v.description; $("cdesc").hidden = false; }
+      const r = readingInfo(v.name, v.description);
+      const title = r ? `${r.label}: ${r.ref}` : (v.name || "Untitled collection");
+      const desc = r ? r.day : cleanDesc(v.description);
+      $("ctitle").textContent = title;
+      document.title = `${title} · Pericopal`;
+      if (desc) { $("cdesc").textContent = desc; $("cdesc").hidden = false; }
 
-      const links = (await Promise.allSettled(uris.map(getRecord)))
-        .filter(r => r.status === "fulfilled").map(r => r.value.value);
-      const seen = new Set();
-      const items = (await Promise.allSettled(links.map(async l => {
-        const cardUri = l.card?.uri;
-        if (!cardUri || seen.has(cardUri)) return null;
-        seen.add(cardUri);
-        const card = (await getRecord(cardUri)).value;
-        if (card?.type !== "URL" || !card.content?.url) return null;
-        const adder = l.addedBy || cardUri.split("/")[2];
-        return { card, addedAt: l.addedAt || l.createdAt, adder };
-      }))).filter(r => r.status === "fulfilled" && r.value).map(r => r.value);
-      if (token !== detailToken) return;
+      const links = items.filter(it => !it.sub);
+      const subs = items.filter(it => it.sub)
+        .sort((a, b) => {
+          const ra = readingInfo(a.sub.name, a.sub.desc), rb = readingInfo(b.sub.name, b.sub.desc);
+          return (ra ? READING_ORDER.indexOf(ra.code) : 9) - (rb ? READING_ORDER.indexOf(rb.code) : 9);
+        });
 
-      // Newest first: puts the readings and Logos links at the top, and new contributions above the seed pack.
-      items.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
-      $("ccount").textContent = `${items.length} link${items.length === 1 ? "" : "s"}`; $("ccount").hidden = false;
-      cards.innerHTML = "";
+      $("ccount").textContent = `${links.length} link${links.length === 1 ? "" : "s"}`;
+      $("ccount").hidden = !!subs.length;
+      body.innerHTML = "";
+
       if (!items.length) {
-        cards.appendChild(el("li", "status", "No links in this collection yet."));
+        body.appendChild(el("p", "status", "No links in this collection yet."));
         return;
       }
-      for (const it of items) {
-        const c = it.card.content, m = c.metadata || {};
-        const li = el("li"), a = el("a");
-        const inner = c.url.match(SEMBLE_COLL);
-        if (inner) {
-          a.href = `#c/${inner[1]}`;
-        } else {
-          a.href = c.url;
-          a.target = "_blank";
-          a.rel = "noopener";
-        }
-        let host = "";
-        try { host = new URL(c.url).hostname.replace(/^www\./, ""); } catch (e) {}
-        a.appendChild(el("p", "site", inner ? "Pericopal collection" : (m.siteName || host)));
-        const title = (m.title || c.url).replace(/\s*\(by [^)]*\)\s*[—-]\s*Semble\s*$/, "");
-        a.appendChild(el("p", "title", title));
-        if (m.description) a.appendChild(el("p", "desc clamp", m.description));
-        const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
-        if (it.adder !== DID) {
-          const by = el("span", "by", "");
-          meta.appendChild(document.createTextNode(" · by "));
-          meta.appendChild(by);
-          identity(it.adder).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
-        }
-        a.appendChild(meta);
-        li.appendChild(a);
-        cards.appendChild(li);
+      const me = { rkey, name: title };
+      if (subs.length) {
+        if (links.length)
+          body.appendChild(section("For all the readings", null, links.map(linkCard)));
+        body.appendChild(section("One collection for each reading",
+          "Sermons, podcasts and commentary on each text.", subs.map(it => collectionCard(it.sub, me))));
+      } else {
+        const ul = el("ul");
+        links.forEach(it => ul.appendChild(linkCard(it)));
+        body.appendChild(ul);
       }
     } catch (err) {
       if (token !== detailToken) return;
       console.error(err);
       $("ctitle").textContent = "Couldn't load this collection";
-      cards.innerHTML = "";
-      cards.appendChild(el("li", "status", "Try again in a moment, or open it on Semble with the link above."));
+      body.innerHTML = "";
+      body.appendChild(el("p", "status", "Try again in a moment, or open it on Semble with the link above."));
     }
   }
 
   function showHome() {
     detailToken++;
+    parent = null;
     $("detail").hidden = true;
     $("home").hidden = false;
-    document.title = "Pericopal: Sermon Research";
+    document.title = "Pericopal: starter packs for sermon prep";
     loadHome();
   }
 
