@@ -56,6 +56,15 @@
                  border-radius: 6px; cursor: pointer; }
   .more button:hover { background: var(--blue); color: var(--bg); }
 
+  .back { display: inline-block; margin-bottom: 14px; font-size: 14px; }
+  .ctitle { font-size: clamp(22px, 4.5vw, 28px); line-height: 1.2; margin: 0 0 8px; }
+  .cdesc { margin: 0 0 10px; }
+  .cmeta { margin: 0 0 20px; font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .site { margin: 0 0 2px; font-size: 12px; color: var(--muted); text-transform: none; }
+  .desc.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .by { color: var(--gold); font-style: normal; font-weight: 700; }
+  [hidden] { display: none !important; }
+
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
            font-size: 13px; color: var(--muted); display: flex; gap: 18px; flex-wrap: wrap; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -75,16 +84,26 @@
     </div>
   </header>
 
-  <section class="intro">
-    <p>Each week Pericopal opens a Semble collection for an upcoming Sunday's readings, seeded with a few starting sources.</p>
-    <p>The collections are open: if something helped your prep, add it so the next preacher finds it too.</p>
-  </section>
+  <main id="home">
+    <section class="intro">
+      <p>Each week Pericopal opens a Semble collection for an upcoming Sunday's readings, seeded with a few starting sources.</p>
+      <p>The collections are open: if something helped your prep, add it so the next preacher finds it too.</p>
+    </section>
 
-  <section>
-    <h2>Recent collections <a href="https://semble.so/profile/pericopal.app/collections">See all on Semble →</a></h2>
-    <ul id="list"><li class="status">Loading collections…</li></ul>
-    <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
-  </section>
+    <section>
+      <h2>Recent collections <a href="https://semble.so/profile/pericopal.app/collections">See all on Semble →</a></h2>
+      <ul id="list"><li class="status">Loading collections…</li></ul>
+      <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
+    </section>
+  </main>
+
+  <main id="detail" hidden>
+    <a class="back" href="#">← Recent collections</a>
+    <h2 class="ctitle" id="ctitle">Loading…</h2>
+    <p class="cdesc" id="cdesc" hidden></p>
+    <p class="cmeta"><span id="ccount"></span><a id="csemble" href="#">Open on Semble →</a></p>
+    <ul id="cards"><li class="status">Loading links…</li></ul>
+  </main>
 
   <footer>
     <a href="https://bsky.app/profile/pericopal.app">@pericopal.app on Bluesky</a>
@@ -99,12 +118,12 @@
   const PAGE = 12;
   // Weekly sermon-queue collections stay off this page. Set to null to show everything.
   const HIDE_PATTERN = /^Joel's Sermon Queue/i;
+  // Pericopal's data server, known ahead of time; other accounts are looked up.
+  const KNOWN_PDS = "https://brittlegill.us-west.host.bsky.network";
+  // Public backlink index, used to find cards anyone has added to a collection.
+  const CONSTELLATION = "https://constellation.microcosm.blue";
 
-  const list = document.getElementById("list");
-  const more = document.getElementById("more");
-  const moreBtn = document.getElementById("moreBtn");
-  let pds = null, cursor = "", done = false, shown = 0, buffer = [];
-
+  const $ = id => document.getElementById(id);
   const fmtDate = iso => new Date(iso).toLocaleDateString(undefined,
     { year: "numeric", month: "short", day: "numeric" });
 
@@ -115,68 +134,80 @@
     return e;
   }
 
-  // Pericopal's data server, known ahead of time so the page needs one fewer request.
-  // If the account ever moves, the page looks up the new address in the PLC directory.
-  const KNOWN_PDS = "https://brittlegill.us-west.host.bsky.network";
-
-  async function lookupPds() {
-    const doc = await (await fetch(`https://plc.directory/${DID}`)).json();
-    return (doc.service || []).find(s => s.id === "#atproto_pds").serviceEndpoint;
-  }
-
-  async function getJson(url) {
-    const r = await fetch(url);
+  async function getJson(url, opts) {
+    const r = await fetch(url, opts);
     if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
     return r.json();
   }
 
+  // ---- identities ----
+  const idCache = { [DID]: Promise.resolve({ pds: KNOWN_PDS, handle: HANDLE }) };
+  function identity(did) {
+    if (!idCache[did]) {
+      const url = did.startsWith("did:web:")
+        ? `https://${did.slice(8)}/.well-known/did.json`
+        : `https://plc.directory/${did}`;
+      idCache[did] = getJson(url).then(doc => ({
+        pds: (doc.service || []).find(s => s.id.endsWith("#atproto_pds"))?.serviceEndpoint,
+        handle: (doc.alsoKnownAs || []).find(a => a.startsWith("at://"))?.slice(5) || did
+      }));
+    }
+    return idCache[did];
+  }
+
+  async function getRecord(uri) {
+    const [, , did, coll, rkey] = uri.split("/");
+    const { pds } = await identity(did);
+    return getJson(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=${coll}&rkey=${rkey}`);
+  }
+
+  // ---- home: recent collections ----
+  const list = $("list"), more = $("more"), moreBtn = $("moreBtn");
+  let cursor = "", done = false, buffer = [], homeLoaded = false;
+
   async function fill(n) {
     while (buffer.length < n && !done) {
-      const url = `${pds}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
+      const url = `${KNOWN_PDS}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
         `&collection=network.cosmik.collection&limit=50` +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
       const data = await getJson(url);
-      const recs = (data.records || []).filter(r =>
-        !(HIDE_PATTERN && HIDE_PATTERN.test(r.value?.name || "")));
-      buffer.push(...recs);
+      buffer.push(...(data.records || []).filter(r =>
+        !(HIDE_PATTERN && HIDE_PATTERN.test(r.value?.name || ""))));
       if (!data.cursor || !data.records?.length) done = true;
       cursor = data.cursor || "";
     }
   }
 
-  function render(recs) {
+  function renderCollections(recs) {
     for (const rec of recs) {
       const v = rec.value;
       const rkey = rec.uri.split("/").pop();
-      const li = el("li");
-      const a = el("a");
-      a.href = `https://semble.so/profile/${HANDLE}/collections/${rkey}`;
+      const li = el("li"), a = el("a");
+      a.href = `#c/${rkey}`;
       a.appendChild(el("p", "title", v.name || "Untitled collection"));
       if (v.description) a.appendChild(el("p", "desc", v.description));
       a.appendChild(el("p", "meta",
         fmtDate(v.createdAt) + (v.accessType === "OPEN" ? " · open collection" : "")));
       li.appendChild(a);
       list.appendChild(li);
-      shown++;
     }
   }
 
   async function showMore() {
     moreBtn.disabled = true;
-    await fill(PAGE);
-    render(buffer.splice(0, PAGE));
+    try { await fill(PAGE); renderCollections(buffer.splice(0, PAGE)); } catch (e) { console.error(e); }
     more.hidden = done && buffer.length === 0;
     moreBtn.disabled = false;
   }
 
-  (async () => {
+  async function loadHome() {
+    if (homeLoaded) return;
+    homeLoaded = true;
     try {
-      pds = KNOWN_PDS;
-      try { await fill(PAGE); }
-      catch (e) { pds = await lookupPds(); cursor = ""; done = false; buffer = []; await fill(PAGE); }
+      await fill(PAGE);
       list.innerHTML = "";
       if (!buffer.length) { list.appendChild(el("li", "status", "No collections yet.")); return; }
-      render(buffer.splice(0, PAGE));
+      renderCollections(buffer.splice(0, PAGE));
       more.hidden = done && buffer.length === 0;
       moreBtn.addEventListener("click", showMore);
     } catch (err) {
@@ -184,7 +215,138 @@
       list.appendChild(el("li", "status", "Couldn't load collections right now. They're all on Semble: use the link above."));
       console.error(err);
     }
-  })();
+  }
+
+  // ---- detail: one collection's links ----
+  const SEMBLE_COLL = /^https:\/\/semble\.so\/profile\/pericopal\.app\/collections\/([a-z0-9]+)\/?$/i;
+  let detailToken = 0;
+
+  async function linkUris(collUri) {
+    // Everyone's links to this collection, from the backlink index.
+    try {
+      const uris = [];
+      let cur = "";
+      for (let i = 0; i < 10; i++) {
+        const data = await getJson(`${CONSTELLATION}/links?target=${encodeURIComponent(collUri)}` +
+          `&collection=network.cosmik.collectionLink&path=.collection.uri&limit=100` +
+          (cur ? `&cursor=${encodeURIComponent(cur)}` : ""), { headers: { Accept: "application/json" } });
+        for (const r of data.linking_records || [])
+          uris.push(`at://${r.did}/${r.collection}/${r.rkey}`);
+        cur = data.cursor;
+        if (!cur) break;
+      }
+      return uris;
+    } catch (e) {
+      // Fallback: only the links Pericopal itself made.
+      console.warn("Backlink index unavailable, showing Pericopal's own links only", e);
+      const uris = [];
+      let cur = "";
+      for (let i = 0; i < 20; i++) {
+        const data = await getJson(`${KNOWN_PDS}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
+          `&collection=network.cosmik.collectionLink&limit=100` + (cur ? `&cursor=${encodeURIComponent(cur)}` : ""));
+        for (const r of data.records || [])
+          if (r.value?.collection?.uri === collUri) uris.push(r.uri);
+        cur = data.cursor;
+        if (!cur || !data.records?.length) break;
+      }
+      return uris;
+    }
+  }
+
+  async function showDetail(rkey) {
+    const token = ++detailToken;
+    $("home").hidden = true;
+    $("detail").hidden = false;
+    window.scrollTo(0, 0);
+    const cards = $("cards");
+    $("ctitle").textContent = "Loading…";
+    $("cdesc").hidden = true;
+    $("ccount").textContent = "";
+    $("csemble").href = `https://semble.so/profile/${HANDLE}/collections/${rkey}`;
+    cards.innerHTML = "";
+    cards.appendChild(el("li", "status", "Loading links…"));
+
+    const collUri = `at://${DID}/network.cosmik.collection/${rkey}`;
+    try {
+      const [coll, uris] = await Promise.all([getRecord(collUri), linkUris(collUri)]);
+      if (token !== detailToken) return;
+      const v = coll.value || {};
+      $("ctitle").textContent = v.name || "Untitled collection";
+      document.title = `${v.name || "Collection"} · Pericopal`;
+      if (v.description) { $("cdesc").textContent = v.description; $("cdesc").hidden = false; }
+
+      const links = (await Promise.allSettled(uris.map(getRecord)))
+        .filter(r => r.status === "fulfilled").map(r => r.value.value);
+      const seen = new Set();
+      const items = (await Promise.allSettled(links.map(async l => {
+        const cardUri = l.card?.uri;
+        if (!cardUri || seen.has(cardUri)) return null;
+        seen.add(cardUri);
+        const card = (await getRecord(cardUri)).value;
+        if (card?.type !== "URL" || !card.content?.url) return null;
+        const adder = l.addedBy || cardUri.split("/")[2];
+        return { card, addedAt: l.addedAt || l.createdAt, adder };
+      }))).filter(r => r.status === "fulfilled" && r.value).map(r => r.value);
+      if (token !== detailToken) return;
+
+      items.sort((a, b) => new Date(a.addedAt) - new Date(b.addedAt));
+      $("ccount").textContent = `${items.length} link${items.length === 1 ? "" : "s"}`;
+      cards.innerHTML = "";
+      if (!items.length) {
+        cards.appendChild(el("li", "status", "No links in this collection yet."));
+        return;
+      }
+      for (const it of items) {
+        const c = it.card.content, m = c.metadata || {};
+        const li = el("li"), a = el("a");
+        const inner = c.url.match(SEMBLE_COLL);
+        if (inner) {
+          a.href = `#c/${inner[1]}`;
+        } else {
+          a.href = c.url;
+          a.target = "_blank";
+          a.rel = "noopener";
+        }
+        let host = "";
+        try { host = new URL(c.url).hostname.replace(/^www\./, ""); } catch (e) {}
+        a.appendChild(el("p", "site", inner ? "Pericopal collection" : (m.siteName || host)));
+        a.appendChild(el("p", "title", m.title || c.url));
+        if (m.description) a.appendChild(el("p", "desc clamp", m.description));
+        const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
+        if (it.adder !== DID) {
+          const by = el("span", "by", "");
+          meta.appendChild(document.createTextNode(" · by "));
+          meta.appendChild(by);
+          identity(it.adder).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
+        }
+        a.appendChild(meta);
+        li.appendChild(a);
+        cards.appendChild(li);
+      }
+    } catch (err) {
+      if (token !== detailToken) return;
+      console.error(err);
+      $("ctitle").textContent = "Couldn't load this collection";
+      cards.innerHTML = "";
+      cards.appendChild(el("li", "status", "Try again in a moment, or open it on Semble with the link above."));
+    }
+  }
+
+  function showHome() {
+    detailToken++;
+    $("detail").hidden = true;
+    $("home").hidden = false;
+    document.title = "Pericopal: Sermon Research";
+    loadHome();
+  }
+
+  function route() {
+    const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
+    if (m) { showDetail(m[1]); loadHome(); } else showHome();
+  }
+
+  addEventListener("hashchange", route);
+  route();
 }
 </script>
 </body>
