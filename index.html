@@ -101,7 +101,7 @@
     <a class="back" href="#">← Recent collections</a>
     <h2 class="ctitle" id="ctitle">Loading…</h2>
     <p class="cdesc" id="cdesc" hidden></p>
-    <p class="cmeta"><span id="ccount"></span><a id="csemble" href="#">Open on Semble →</a></p>
+    <p class="cmeta"><span id="ccount" hidden></span><a id="csemble" href="#">Open on Semble →</a></p>
     <ul id="cards"><li class="status">Loading links…</li></ul>
   </main>
 
@@ -261,7 +261,7 @@
     const cards = $("cards");
     $("ctitle").textContent = "Loading…";
     $("cdesc").hidden = true;
-    $("ccount").textContent = "";
+    $("ccount").textContent = ""; $("ccount").hidden = true;
     $("csemble").href = `https://semble.so/profile/${HANDLE}/collections/${rkey}`;
     cards.innerHTML = "";
     cards.appendChild(el("li", "status", "Loading links…"));
@@ -289,8 +289,9 @@
       }))).filter(r => r.status === "fulfilled" && r.value).map(r => r.value);
       if (token !== detailToken) return;
 
-      items.sort((a, b) => new Date(a.addedAt) - new Date(b.addedAt));
-      $("ccount").textContent = `${items.length} link${items.length === 1 ? "" : "s"}`;
+      // Newest first: puts the readings and Logos links at the top, and new contributions above the seed pack.
+      items.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
+      $("ccount").textContent = `${items.length} link${items.length === 1 ? "" : "s"}`; $("ccount").hidden = false;
       cards.innerHTML = "";
       if (!items.length) {
         cards.appendChild(el("li", "status", "No links in this collection yet."));
@@ -310,7 +311,8 @@
         let host = "";
         try { host = new URL(c.url).hostname.replace(/^www\./, ""); } catch (e) {}
         a.appendChild(el("p", "site", inner ? "Pericopal collection" : (m.siteName || host)));
-        a.appendChild(el("p", "title", m.title || c.url));
+        const title = (m.title || c.url).replace(/\s*\(by [^)]*\)\s*[—-]\s*Semble\s*$/, "");
+        a.appendChild(el("p", "title", title));
         if (m.description) a.appendChild(el("p", "desc clamp", m.description));
         const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
         if (it.adder !== DID) {
