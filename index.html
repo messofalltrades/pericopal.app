@@ -115,9 +115,19 @@
     return e;
   }
 
-  async function getPds() {
+  // Pericopal's data server, known ahead of time so the page needs one fewer request.
+  // If the account ever moves, the page looks up the new address in the PLC directory.
+  const KNOWN_PDS = "https://brittlegill.us-west.host.bsky.network";
+
+  async function lookupPds() {
     const doc = await (await fetch(`https://plc.directory/${DID}`)).json();
     return (doc.service || []).find(s => s.id === "#atproto_pds").serviceEndpoint;
+  }
+
+  async function getJson(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+    return r.json();
   }
 
   async function fill(n) {
@@ -125,7 +135,7 @@
       const url = `${pds}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
         `&collection=network.cosmik.collection&limit=50` +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
-      const data = await (await fetch(url)).json();
+      const data = await getJson(url);
       const recs = (data.records || []).filter(r =>
         !(HIDE_PATTERN && HIDE_PATTERN.test(r.value?.name || "")));
       buffer.push(...recs);
@@ -161,8 +171,9 @@
 
   (async () => {
     try {
-      pds = await getPds();
-      await fill(PAGE);
+      pds = KNOWN_PDS;
+      try { await fill(PAGE); }
+      catch (e) { pds = await lookupPds(); cursor = ""; done = false; buffer = []; await fill(PAGE); }
       list.innerHTML = "";
       if (!buffer.length) { list.appendChild(el("li", "status", "No collections yet.")); return; }
       render(buffer.splice(0, PAGE));
