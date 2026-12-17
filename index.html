@@ -316,9 +316,24 @@
     a.rel = "noopener";
     let host = "";
     try { host = new URL(c.url).hostname.replace(/^www\./, ""); } catch (e) {}
-    a.appendChild(el("p", "site", m.siteName || host));
-    a.appendChild(el("p", "title", m.title || c.url));
-    if (m.description) a.appendChild(el("p", "desc clamp", m.description));
+    // A Bible Gateway link for several passages is titled by its first one only;
+    // show every passage it opens instead.
+    let gw = null;
+    try {
+      const u = new URL(c.url);
+      const q = u.searchParams.get("search");
+      if (host === "biblegateway.com" && q && q.includes(";"))
+        gw = { refs: q.split(";").map(x => x.trim()).join("; "), version: u.searchParams.get("version") || "" };
+    } catch (e) {}
+    if (gw) {
+      a.appendChild(el("p", "site", `Bible Gateway${gw.version ? " · " + gw.version : ""}`));
+      a.appendChild(el("p", "title", "All the readings"));
+      a.appendChild(el("p", "desc", gw.refs));
+    } else {
+      a.appendChild(el("p", "site", m.siteName || host));
+      a.appendChild(el("p", "title", m.title || c.url));
+      if (m.description) a.appendChild(el("p", "desc clamp", m.description));
+    }
     const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
     if (it.adder !== DID) {
       const by = el("span", "by", "");
