@@ -334,8 +334,9 @@
     for (const it of raw) {
       const key = it.sub ? "sub:" + it.sub.rkey : urlKey(it.card.content.url);
       const g = byUrl.get(key);
-      if (!g) { byUrl.set(key, { ...it, savers: [it.adder] }); continue; }
+      if (!g) { byUrl.set(key, { ...it, savers: [it.adder], firstOtherAt: it.adder === DID ? null : it.addedAt }); continue; }
       if (!g.savers.includes(it.adder)) g.savers.push(it.adder);
+      if (it.adder !== DID && !g.firstOtherAt) g.firstOtherAt = it.addedAt;
       if (it.adder === DID && g.adder !== DID) Object.assign(g, { card: it.card, sub: it.sub, addedAt: it.addedAt, adder: DID });
     }
     const items = [...byUrl.values()];
@@ -389,10 +390,11 @@
       a.appendChild(el("p", "title", m.title || c.url));
       if (m.description) a.appendChild(el("p", "desc clamp", m.description));
     }
-    const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
+    const verb = it.recommended ? "Recommended" : "Added";
+    const meta = el("p", "meta", it.addedAt ? `${verb} ${fmtDate(it.addedAt)}` : verb);
     const others = (it.savers || [it.adder]).filter(d => d !== DID);
     if (others.length) {
-      meta.appendChild(document.createTextNode(it.adder === DID ? " · also saved by " : " · by "));
+      meta.appendChild(document.createTextNode(it.adder === DID && !it.recommended ? " · also saved by " : " · by "));
       others.forEach((d, i) => {
         if (i) meta.appendChild(document.createTextNode(i === others.length - 1 ? " and " : ", "));
         const by = el("span", "by", "");
@@ -499,7 +501,11 @@
       if (desc) { $("cdesc").textContent = desc; $("cdesc").hidden = false; }
 
       const links = items.filter(it => !it.sub && it.adder === DID);
-      const community = items.filter(it => !it.sub && it.adder !== DID);
+      // Community: links new to the collection, plus Pericopal's own links that others
+      // saved again, which show as "Recommended" on the date someone first re-saved them.
+      const community = items.filter(it => !it.sub && it.savers.some(d => d !== DID))
+        .map(it => it.adder === DID ? { ...it, recommended: true, addedAt: it.firstOtherAt } : it)
+        .sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
       const subs = items.filter(it => it.sub)
         .sort((a, b) => {
           const ra = readingInfo(a.sub.name, a.sub.desc), rb = readingInfo(b.sub.name, b.sub.desc);
