@@ -103,7 +103,7 @@
     <a class="back" id="back" href="#">← Recent collections</a>
     <h2 class="ctitle" id="ctitle">Loading…</h2>
     <p class="cdesc" id="cdesc" hidden></p>
-    <p class="cmeta"><span id="ccount" hidden></span><a id="csemble" href="#">Open on Semble →</a></p>
+    <p class="cmeta"><span id="ccount" hidden></span></p>
     <div id="cbody"><p class="status">Loading links…</p></div>
   </main>
 
@@ -408,7 +408,6 @@
     $("ctitle").textContent = "Loading…";
     $("cdesc").hidden = true;
     $("ccount").hidden = true;
-    $("csemble").href = `https://semble.so/profile/${HANDLE}/collections/${rkey}`;
     body.innerHTML = "";
     body.appendChild(el("p", "status", "Loading links…"));
 
