@@ -70,6 +70,9 @@
   .sec { font-size: 15px; margin: 28px 0 4px; }
   .sec + .hint { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
   .open { color: var(--blue); font-style: normal; }
+  .kind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+          color: var(--muted); margin: 22px 0 10px; }
+  .kind:first-child, .sec + .kind { margin-top: 4px; }
   [hidden] { display: none !important; }
 
   .tabs { display: flex; gap: 6px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
@@ -407,6 +410,44 @@
     return li;
   }
 
+  // Links point to web pages, not files, so sort by what each source's page holds.
+  //   Watch / listen:
+  //     scholar.csl.edu  chapel sermons (/csYYYY/), Lectionary at Lunch (/lal…/) and
+  //                      Lectionary Kick-start (/lks/) are MP3s; the Hebrew and Greek
+  //                      Lectionary Labs (/hebrewll/, /greekll/) are MP4s
+  //     1517.org         /podcast-overview/ (podcasts) and /videos/
+  //     mbird.com        /podcast/ (Same Old Song)
+  //   Read: everything else, including Concordia Theology (Homiletical Helps),
+  //     1517 /articles/, Mockingbird articles, Logos and Bible Gateway.
+  function mediaKind(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return "read"; }
+    const host = u.hostname.replace(/^www\./, ""), path = u.pathname;
+    if (host === "scholar.csl.edu") return /^\/(cs\d{4}|lal[a-z]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
+    if (host === "1517.org") return /^\/(podcast-overview|podcasts?|videos?)\//.test(path) ? "av" : "read";
+    if (host === "mbird.com") return /^\/podcasts?\//.test(path) ? "av" : "read";
+    return "read";
+  }
+
+  // A list of links, split into Read and Watch / listen (each in its original order).
+  function groupedLinks(items) {
+    const frag = document.createDocumentFragment();
+    const groups = [
+      { label: "Read", items: [] },
+      { label: "Watch / listen", items: [] }
+    ];
+    for (const it of items)
+      groups[mediaKind(it.card.content.url) === "av" ? 1 : 0].items.push(it);
+    for (const g of groups) {
+      if (!g.items.length) continue;
+      frag.appendChild(el("h4", "kind", `${g.label} (${g.items.length})`));
+      const ul = el("ul");
+      g.items.forEach(it => ul.appendChild(linkCard(it)));
+      frag.appendChild(ul);
+    }
+    return frag;
+  }
+
   function collectionCard(sub, parentInfo) {
     const li = el("li"), a = el("a");
     a.href = `#c/${sub.rkey}`;
@@ -428,6 +469,7 @@
     const frag = document.createDocumentFragment();
     frag.appendChild(el("h3", "sec", title));
     if (hint) frag.appendChild(el("p", "hint", hint));
+    if (nodes instanceof DocumentFragment) { frag.appendChild(nodes); return frag; }
     const ul = el("ul");
     nodes.forEach(n => ul.appendChild(n));
     frag.appendChild(ul);
@@ -439,10 +481,10 @@
     const bar = el("div", "tabs");
     bar.setAttribute("role", "tablist");
     const panes = [
-      { label: "Pericopal", nodes: links.map(linkCard),
+      { label: "Pericopal", items: links,
         empty: "No links from Pericopal in this collection yet." },
       { label: indexOk ? `Community (${community.length})` : "Community",
-        nodes: community.map(linkCard),
+        items: community,
         empty: indexOk ? "No one else has added links to this collection yet."
                        : "Community links can't be loaded right now. Please try again later." }
     ];
@@ -453,7 +495,7 @@
       b.setAttribute("role", "tab");
       const panel = el("div");
       panel.setAttribute("role", "tabpanel");
-      if (p.nodes.length) { const ul = el("ul"); p.nodes.forEach(n => ul.appendChild(n)); panel.appendChild(ul); }
+      if (p.items.length) panel.appendChild(groupedLinks(p.items));
       else panel.appendChild(el("p", "status", p.empty));
       b.addEventListener("click", () => select(i));
       buttons.push(b); panels.push(panel);
@@ -528,13 +570,11 @@
       }
       if (subs.length) {
         if (links.length)
-          body.appendChild(section("For all the readings", null, links.map(linkCard)));
+          body.appendChild(section("For all the readings", null, groupedLinks(links)));
         body.appendChild(section("One collection for each reading",
           "Sermons, podcasts and commentary on each text.", subs.map(it => collectionCard(it.sub, me))));
       } else {
-        const ul = el("ul");
-        links.forEach(it => ul.appendChild(linkCard(it)));
-        body.appendChild(ul);
+        body.appendChild(groupedLinks(links));
       }
     } catch (err) {
       if (token !== detailToken) return;
