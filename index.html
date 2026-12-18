@@ -72,6 +72,13 @@
   .open { color: var(--blue); font-style: normal; }
   [hidden] { display: none !important; }
 
+  .tabs { display: flex; gap: 6px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+  .tabs button { font: inherit; font-size: 14px; padding: 10px 14px; min-height: 44px;
+                 background: transparent; color: var(--muted); border: 0;
+                 border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
+  .tabs button:hover { color: var(--blue); }
+
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
            font-size: 13px; color: var(--muted); display: flex; gap: 18px; flex-wrap: wrap; }
   .operator { margin-left: auto; }
@@ -270,7 +277,7 @@
         cur = data.cursor;
         if (!cur) break;
       }
-      return uris;
+      return { uris, indexOk: true };
     } catch (e) {
       console.warn("Backlink index unavailable, showing Pericopal's own links only", e);
       const uris = [];
@@ -283,19 +290,31 @@
         cur = data.cursor;
         if (!cur || !data.records?.length) break;
       }
-      return uris;
+      return { uris, indexOk: false };
     }
   }
 
+  // Same page, written differently: ignore www, a trailing slash, the #fragment and tracking tags.
+  function urlKey(u) {
+    try {
+      const x = new URL(u);
+      x.hash = "";
+      for (const k of [...x.searchParams.keys()])
+        if (/^(utm_|fbclid$|gclid$|mc_|ref$)/i.test(k)) x.searchParams.delete(k);
+      return x.hostname.toLowerCase().replace(/^www\./, "") + x.pathname.replace(/\/+$/, "") + x.search;
+    } catch (e) { return u; }
+  }
+
   async function loadItems(collUri) {
-    const uris = await linkUris(collUri);
-    const links = (await Promise.allSettled(uris.map(getRecord)))
-      .filter(r => r.status === "fulfilled").map(r => r.value.value);
+    const { uris, indexOk } = await linkUris(collUri);
+    // Keep each link with the account whose repository holds it: that account added it.
+    const links = (await Promise.allSettled(uris.map(async u => ({ ...(await getRecord(u)).value, _repo: u.split("/")[2] }))))
+      .filter(r => r.status === "fulfilled").map(r => r.value);
     const seen = new Set();
-    const items = (await Promise.allSettled(links.map(async l => {
+    const raw = (await Promise.allSettled(links.map(async l => {
       const cardUri = l.card?.uri;
-      if (!cardUri || seen.has(cardUri)) return null;
-      seen.add(cardUri);
+      if (!cardUri || seen.has(l._repo + cardUri)) return null;
+      seen.add(l._repo + cardUri);
       const card = (await getRecord(cardUri)).value;
       if (card?.type !== "URL" || !card.content?.url) return null;
       const inner = card.content.url.match(SEMBLE_COLL);
@@ -306,11 +325,23 @@
           sub = { rkey: inner[1], name: rec.value?.name, desc: rec.value?.description };
         } catch (e) { sub = { rkey: inner[1] }; }
       }
-      return { card, sub, addedAt: l.addedAt || l.createdAt, adder: l.addedBy || cardUri.split("/")[2] };
+      return { card, sub, addedAt: l.addedAt || l.createdAt, adder: l._repo };
     }))).filter(r => r.status === "fulfilled" && r.value).map(r => r.value);
+    // One entry per web address, however many people saved it. Pericopal's own copy wins;
+    // everyone else who saved it is listed on that entry, earliest first.
+    raw.sort((a, b) => new Date(a.addedAt) - new Date(b.addedAt));
+    const byUrl = new Map();
+    for (const it of raw) {
+      const key = it.sub ? "sub:" + it.sub.rkey : urlKey(it.card.content.url);
+      const g = byUrl.get(key);
+      if (!g) { byUrl.set(key, { ...it, savers: [it.adder] }); continue; }
+      if (!g.savers.includes(it.adder)) g.savers.push(it.adder);
+      if (it.adder === DID && g.adder !== DID) Object.assign(g, { card: it.card, sub: it.sub, addedAt: it.addedAt, adder: DID });
+    }
+    const items = [...byUrl.values()];
     // Newest first, so later contributions sit above the seed pack.
     items.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
-    return items;
+    return { items, indexOk };
   }
 
   // Sites label themselves inconsistently (1517 vs 1517.org); use one name per source.
@@ -359,11 +390,15 @@
       if (m.description) a.appendChild(el("p", "desc clamp", m.description));
     }
     const meta = el("p", "meta", it.addedAt ? `Added ${fmtDate(it.addedAt)}` : "");
-    if (it.adder !== DID) {
-      const by = el("span", "by", "");
-      meta.appendChild(document.createTextNode(" · by "));
-      meta.appendChild(by);
-      identity(it.adder).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
+    const others = (it.savers || [it.adder]).filter(d => d !== DID);
+    if (others.length) {
+      meta.appendChild(document.createTextNode(it.adder === DID ? " · also saved by " : " · by "));
+      others.forEach((d, i) => {
+        if (i) meta.appendChild(document.createTextNode(i === others.length - 1 ? " and " : ", "));
+        const by = el("span", "by", "");
+        meta.appendChild(by);
+        identity(d).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
+      });
     }
     a.appendChild(meta);
     li.appendChild(a);
@@ -397,6 +432,40 @@
     return frag;
   }
 
+  function tabbed(links, community, indexOk) {
+    const wrap = el("div");
+    const bar = el("div", "tabs");
+    bar.setAttribute("role", "tablist");
+    const panes = [
+      { label: "Pericopal", nodes: links.map(linkCard),
+        empty: "No links from Pericopal in this collection yet." },
+      { label: indexOk ? `Community (${community.length})` : "Community",
+        nodes: community.map(linkCard),
+        empty: indexOk ? "No one else has added links to this collection yet."
+                       : "Community links can't be loaded right now. Please try again later." }
+    ];
+    const buttons = [], panels = [];
+    panes.forEach((p, i) => {
+      const b = el("button", null, p.label);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      const panel = el("div");
+      panel.setAttribute("role", "tabpanel");
+      if (p.nodes.length) { const ul = el("ul"); p.nodes.forEach(n => ul.appendChild(n)); panel.appendChild(ul); }
+      else panel.appendChild(el("p", "status", p.empty));
+      b.addEventListener("click", () => select(i));
+      buttons.push(b); panels.push(panel);
+      bar.appendChild(b); wrap.appendChild(panel);
+    });
+    function select(i) {
+      buttons.forEach((b, j) => b.setAttribute("aria-selected", String(i === j)));
+      panels.forEach((p, j) => { p.hidden = i !== j; });
+    }
+    wrap.prepend(bar);
+    select(0);
+    return wrap;
+  }
+
   async function showDetail(rkey) {
     const token = ++detailToken;
     $("home").hidden = true;
@@ -419,7 +488,7 @@
 
     const collUri = `at://${DID}/network.cosmik.collection/${rkey}`;
     try {
-      const [coll, items] = await Promise.all([getRecord(collUri), loadItems(collUri)]);
+      const [coll, { items, indexOk }] = await Promise.all([getRecord(collUri), loadItems(collUri)]);
       if (token !== detailToken) return;
       const v = coll.value || {};
       const r = readingInfo(v.name, v.description);
@@ -429,7 +498,8 @@
       document.title = `${title} · Pericopal`;
       if (desc) { $("cdesc").textContent = desc; $("cdesc").hidden = false; }
 
-      const links = items.filter(it => !it.sub);
+      const links = items.filter(it => !it.sub && it.adder === DID);
+      const community = items.filter(it => !it.sub && it.adder !== DID);
       const subs = items.filter(it => it.sub)
         .sort((a, b) => {
           const ra = readingInfo(a.sub.name, a.sub.desc), rb = readingInfo(b.sub.name, b.sub.desc);
@@ -440,11 +510,16 @@
       $("ccount").hidden = !!subs.length;
       body.innerHTML = "";
 
-      if (!items.length) {
+      const me = { rkey, name: title };
+      // Open collections get two tabs: Pericopal's links, and links others have added.
+      if (!subs.length && (v.accessType !== "CLOSED" || community.length)) {
+        body.appendChild(tabbed(links, community, indexOk));
+        return;
+      }
+      if (!links.length && !subs.length) {
         body.appendChild(el("p", "status", "No links in this collection yet."));
         return;
       }
-      const me = { rkey, name: title };
       if (subs.length) {
         if (links.length)
           body.appendChild(section("For all the readings", null, links.map(linkCard)));
