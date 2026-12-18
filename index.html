@@ -97,7 +97,7 @@
     </section>
 
     <section>
-      <h2>Recent collections <a href="https://semble.so/profile/pericopal.app/collections">See all on Semble →</a></h2>
+      <h2>Recent collections</h2>
       <ul id="list"><li class="status">Loading collections…</li></ul>
       <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
     </section>
@@ -245,7 +245,7 @@
       moreBtn.addEventListener("click", showMore);
     } catch (err) {
       list.innerHTML = "";
-      list.appendChild(el("li", "status", "Couldn't load collections right now. They're all on Semble: use the link above."));
+      list.appendChild(el("li", "status", "Couldn't load collections right now. Please try again in a moment."));
       console.error(err);
     }
   }
