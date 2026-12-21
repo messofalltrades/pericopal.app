@@ -397,7 +397,7 @@
     const meta = el("p", "meta", it.addedAt ? `${verb} ${fmtDate(it.addedAt)}` : verb);
     const others = (it.savers || [it.adder]).filter(d => d !== DID);
     if (others.length) {
-      meta.appendChild(document.createTextNode(it.adder === DID && !it.recommended ? " · also saved by " : " · by "));
+      meta.appendChild(document.createTextNode(it.adder === DID && !it.recommended ? " · recommended by " : " · by "));
       others.forEach((d, i) => {
         if (i) meta.appendChild(document.createTextNode(i === others.length - 1 ? " and " : ", "));
         const by = el("span", "by", "");
