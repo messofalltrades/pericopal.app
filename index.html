@@ -108,14 +108,16 @@
     </section>
 
     <section>
-      <h2>Recent collections</h2>
+      <a class="back" id="homeBack" href="#" hidden>← Upcoming</a>
+      <h2 id="listTitle">Upcoming</h2>
       <ul id="list"><li class="status">Loading collections…</li></ul>
       <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
+      <div class="more" id="pastLink"><a href="#past">Past services →</a></div>
     </section>
   </main>
 
   <main id="detail" hidden>
-    <a class="back" id="back" href="#">← Recent collections</a>
+    <a class="back" id="back" href="#">← Upcoming</a>
     <h2 class="ctitle" id="ctitle">Loading…</h2>
     <p class="cdesc" id="cdesc" hidden></p>
     <p class="cmeta"><span id="ccount" hidden></span></p>
@@ -134,17 +136,19 @@
   const HANDLE = "pericopal.app";
   const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
   const PAGE = 12;
-  // Kept off the home list: the weekly sermon queues, and the per-reading collections
-  // (those are reached from each Sunday's overview).
-  const HIDE_PATTERN = /^(Joel's Sermon Queue|(OT|Ps|Ep|Go) \d{4}-\d{2}-\d{2})/i;
+  // The home lists show only each service's overview, named "YYYY-MM-DD ... Sermon Prep".
+  // Everything else on the account (reading collections, sermon queues, Bible studies,
+  // midweek series) stays on Semble but off these lists.
+  const PACK_PATTERN = /^(\d{4}-\d{2}-\d{2}) .*Sermon Prep\s*$/i;
+  const TZ = "America/Detroit";
   // Pericopal's data server, known ahead of time; other accounts are looked up.
   const KNOWN_PDS = "https://brittlegill.us-west.host.bsky.network";
   // Public backlink index, used to find links anyone has added to a collection.
   const CONSTELLATION = "https://constellation.microcosm.blue";
 
-  const READINGS = { OT: "Old Testament", Ps: "Psalm", Ep: "Epistle", Go: "Gospel" };
-  const READING_ORDER = ["OT", "Ps", "Ep", "Go"];
-  const READING_NAME = /^(OT|Ps|Ep|Go) \d{4}-\d{2}-\d{2} /;
+  const READINGS = { OT: "Old Testament", R1: "First Reading", Ps: "Psalm", Ep: "Epistle", Go: "Gospel" };
+  const READING_ORDER = ["OT", "R1", "Ps", "Ep", "Go"];
+  const READING_NAME = /^(OT|R1|Ps|Ep|Go)(?: Alt)? \d{4}-\d{2}-\d{2} /;
 
   const $ = id => document.getElementById(id);
   const fmtDate = iso => new Date(iso).toLocaleDateString(undefined,
@@ -207,24 +211,42 @@
     return recCache[uri];
   }
 
-  // ---- home: recent collections ----
+  // ---- home: Upcoming and Past services ----
   const list = $("list"), more = $("more"), moreBtn = $("moreBtn");
-  let cursor = "", done = false, buffer = [], homeLoaded = false;
+  let packsPromise = null, view = "upcoming", shown = 0, current = [];
 
-  async function fill(n) {
-    while (buffer.length < n && !done) {
-      const url = `${KNOWN_PDS}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
-        `&collection=network.cosmik.collection&limit=50` +
-        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
-      const data = await getJson(url);
-      buffer.push(...(data.records || []).filter(r => !HIDE_PATTERN.test(r.value?.name || "")));
-      if (!data.cursor || !data.records?.length) done = true;
-      cursor = data.cursor || "";
+  // Today's date in Detroit, as YYYY-MM-DD.
+  const today = () => new Intl.DateTimeFormat("en-CA",
+    { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const fmtService = ymd => new Date(`${ymd}T12:00:00Z`).toLocaleDateString(undefined,
+    { timeZone: "UTC", weekday: "long", year: "numeric", month: "short", day: "numeric" });
+
+  // Every pack on the account, oldest service first; same-day services in build order.
+  function loadPacks() {
+    if (!packsPromise) {
+      packsPromise = (async () => {
+        const recs = [];
+        let cursor = "";
+        do {
+          const data = await getJson(`${KNOWN_PDS}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
+            `&collection=network.cosmik.collection&limit=100` +
+            (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""));
+          for (const r of data.records || []) {
+            const m = (r.value?.name || "").match(PACK_PATTERN);
+            if (m) recs.push({ rec: r, date: m[1] });
+          }
+          cursor = data.records?.length ? data.cursor || "" : "";
+        } while (cursor);
+        return recs.sort((a, b) => a.date.localeCompare(b.date) ||
+          new Date(a.rec.value.createdAt) - new Date(b.rec.value.createdAt));
+      })();
+      packsPromise.catch(() => { packsPromise = null; });
     }
+    return packsPromise;
   }
 
-  function renderCollections(recs) {
-    for (const rec of recs) {
+  function renderPacks(items) {
+    for (const { rec, date } of items) {
       const v = rec.value;
       const rkey = rec.uri.split("/").pop();
       const li = el("li"), a = el("a");
@@ -232,30 +254,47 @@
       a.appendChild(el("p", "title", v.name || "Untitled collection"));
       const d = cleanDesc(v.description);
       if (d) a.appendChild(el("p", "desc", d));
-      a.appendChild(el("p", "meta", fmtDate(v.createdAt)));
+      a.appendChild(el("p", "meta", fmtService(date)));
       li.appendChild(a);
       list.appendChild(li);
     }
   }
 
-  async function showMore() {
-    moreBtn.disabled = true;
-    try { await fill(PAGE); renderCollections(buffer.splice(0, PAGE)); } catch (e) { console.error(e); }
-    more.hidden = done && buffer.length === 0;
-    moreBtn.disabled = false;
+  function showMore() {
+    renderPacks(current.slice(shown, shown + PAGE));
+    shown += PAGE;
+    more.hidden = shown >= current.length;
   }
+  moreBtn.addEventListener("click", showMore);
 
-  async function loadHome() {
-    if (homeLoaded) return;
-    homeLoaded = true;
+  async function loadHome(which) {
+    view = which;
+    const past = which === "past";
+    $("listTitle").textContent = past ? "Past services" : "Upcoming";
+    $("homeBack").hidden = !past;
+    $("pastLink").hidden = past;
+    more.hidden = true;
+    list.innerHTML = "";
+    list.appendChild(el("li", "status", "Loading collections…"));
     try {
-      await fill(PAGE);
+      const packs = await loadPacks();
+      if (view !== which) return;
+      const t = today();
+      // Upcoming: today and later, soonest first. Past: most recent first.
+      current = past
+        ? packs.filter(p => p.date < t).sort((a, b) => b.date.localeCompare(a.date) ||
+            new Date(a.rec.value.createdAt) - new Date(b.rec.value.createdAt))
+        : packs.filter(p => p.date >= t);
       list.innerHTML = "";
-      if (!buffer.length) { list.appendChild(el("li", "status", "No collections yet.")); return; }
-      renderCollections(buffer.splice(0, PAGE));
-      more.hidden = done && buffer.length === 0;
-      moreBtn.addEventListener("click", showMore);
+      shown = 0;
+      if (!current.length) {
+        list.appendChild(el("li", "status", past ? "No past services yet."
+          : "Nothing scheduled yet. The next packs are built on Tuesday."));
+        return;
+      }
+      showMore();
     } catch (err) {
+      if (view !== which) return;
       list.innerHTML = "";
       list.appendChild(el("li", "status", "Couldn't load collections right now. Please try again in a moment."));
       console.error(err);
@@ -521,8 +560,8 @@
       back.href = `#c/${parent.rkey}`;
       back.textContent = `← ${parent.name || "Back"}`;
     } else {
-      back.href = "#";
-      back.textContent = "← Recent collections";
+      back.href = view === "past" ? "#past" : "#";
+      back.textContent = view === "past" ? "← Past services" : "← Upcoming";
     }
     $("ctitle").textContent = "Loading…";
     $("cdesc").hidden = true;
@@ -585,18 +624,21 @@
     }
   }
 
-  function showHome() {
+  function showHome(which) {
     detailToken++;
     parent = null;
     $("detail").hidden = true;
     $("home").hidden = false;
-    document.title = "Pericopal: resource collections for sermon prep";
-    loadHome();
+    document.title = which === "past" ? "Past services · Pericopal"
+      : "Pericopal: resource collections for sermon prep";
+    window.scrollTo(0, 0);
+    loadHome(which);
   }
 
   function route() {
     const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
-    if (m) { showDetail(m[1]); loadHome(); } else showHome();
+    if (m) { showDetail(m[1]); loadPacks(); }
+    else showHome(location.hash === "#past" ? "past" : "upcoming");
   }
 
   addEventListener("hashchange", route);
