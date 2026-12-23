@@ -1,0 +1,27 @@
+{
+  "name": "Sermon Queue",
+  "short_name": "Sermon Queue",
+  "start_url": "/queue/",
+  "scope": "/queue/",
+  "display": "browser",
+  "background_color": "#f3efe6",
+  "theme_color": "#c9a23a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
