@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sermon Queue</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/avatar.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f3efe6; --card: #fbf9f4; --ink: #1f1d1a; --muted: #5c574e;
+    --line: #ddd6c8; --blue: #2f4a8a; --gold: #c9a23a;
+    --font: "Space Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 var(--font); letter-spacing: 0.01em; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 56px 20px 72px; }
+  [hidden] { display: none !important; }
+  a { color: var(--blue); }
+  a:hover { color: #1e3160; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 20px; margin-bottom: 36px; }
+  header svg { display: block; width: 88px; height: 88px; border: 1px solid var(--line); border-radius: 50%; }
+  header > a { flex: none; }
+  h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.1; margin: 0; }
+  h1 a { color: inherit; text-decoration: none; }
+  h1 a:hover { color: var(--blue); }
+  .tag { margin: 6px 0 0; color: var(--muted); font-style: italic; font-size: 17px; }
+
+  h2 { font-size: clamp(22px, 4.5vw, 28px); line-height: 1.2; margin: 0 0 8px; }
+  h2:focus { outline: none; }
+  h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+       color: var(--muted); margin: 28px 0 10px; }
+  .sub { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+  .back { display: inline-block; margin-bottom: 14px; padding: 6px 0; font-size: 14px; }
+  .status { color: var(--muted); font-style: italic; padding: 8px 0; margin: 0; }
+
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  li { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+       transition: border-color .15s, background .15s; }
+  li:hover { border-color: var(--blue); background: #fff; }
+  li > a { flex: 1; display: block; padding: 14px 18px; color: inherit; text-decoration: none; }
+  li p { margin: 0; overflow-wrap: anywhere; }
+  .title { font-weight: 700; color: var(--blue); }
+  .desc { margin-top: 4px; font-size: 14px; }
+  .meta { margin-top: 8px; font-size: 12px; font-style: italic; color: var(--muted); }
+
+  .latest { box-shadow: inset 4px 0 0 var(--gold); }
+  .latest .title { font-size: 20px; }
+  .flag { font-size: 12px; color: var(--muted); }
+
+  .mark { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 6px; font: inherit; font-size: 11px; line-height: 1.3;
+          color: var(--muted); background: transparent; border: 0; border-left: 1px solid var(--line);
+          border-radius: 0 6px 6px 0; padding: 10px 6px; cursor: pointer; }
+  .mark:hover { color: var(--blue); }
+  .mark svg { width: 26px; height: 26px; }
+  .mark circle { fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .mark path { fill: none; stroke: transparent; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .mark:hover path { stroke: currentColor; }
+  .done { background: transparent; }
+  .done .title { color: var(--muted); }
+  .done .desc { color: var(--muted); }
+  .done .mark circle { fill: var(--blue); stroke: var(--blue); }
+  .done .mark path { stroke: #fff; }
+
+  .more { margin-top: 16px; text-align: center; }
+  .more button { font: inherit; font-size: 14px; padding: 10px 18px; min-height: 44px; background: transparent;
+                 color: var(--blue); border: 1px solid var(--blue); border-radius: 6px; cursor: pointer; }
+  .more button:hover { background: var(--blue); color: var(--bg); }
+
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
+           font-size: 13px; color: var(--muted); display: flex; gap: 18px; flex-wrap: wrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 480px) {
+    .wrap { padding-top: 32px; }
+    header svg { width: 64px; height: 64px; }
+    .tag { font-size: 14px; }
+    li > a { padding: 14px; }
+    .mark { width: 78px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a href="/queue/" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="50" fill="#f3efe6"/>
+      <path d="M40 23.5 H55 A13.5 13.5 0 0 1 55 50.5 H40" fill="none" stroke="#2f4a8a" stroke-width="11"/>
+      <polygon points="34.25,19.25 43.75,19.25 43.75,82 39,76.5 34.25,82" fill="#c9a23a" stroke="#2f4a8a" stroke-width="2.5"/>
+    </svg></a>
+    <div>
+      <h1><a href="/queue/">Sermon Queue</a></h1>
+      <p class="tag">Friends' sermons, week by week</p>
+    </div>
+  </header>
+
+  <main id="weeks">
+    <ul id="weekList"></ul>
+    <p class="status" id="weekStatus">Loading weeks…</p>
+    <div class="more" id="more" hidden><button type="button" id="moreBtn">Show earlier weeks</button></div>
+  </main>
+
+  <main id="week" hidden>
+    <a class="back" href="#">← All weeks</a>
+    <h2 id="wTitle" tabindex="-1"></h2>
+    <p class="sub" id="wSub"></p>
+    <div id="wBody"></div>
+  </main>
+  <p class="sr" id="live" aria-live="polite"></p>
+
+  <footer>
+    <a href="https://semble.so/profile/pericopal.app">Pericopal on Semble</a>
+    <a href="/">pericopal.app</a>
+  </footer>
+</div>
+
+<script>
+{
+  // Reads the closed "Joel's Sermon Queue YYYY-MM-DD" collections straight from Pericopal's
+  // public data server. The weekly build is the only writer, so nothing here needs updating.
+  const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
+  const PDS = "https://brittlegill.us-west.host.bsky.network";
+  const NAME = /^Joel's Sermon Queue (\d{4}-\d{2}-\d{2})\s*$/;
+  const PAGE = 8;
+  // How long after a queue is created to keep looking for sermons added to it.
+  const WINDOW = 30 * 864e5;
+  const STORE = "sermon-queue-listened";
+
+  const $ = id => document.getElementById(id);
+  const rkeyOf = uri => uri.split("/").pop();
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  const fmtSunday = ymd => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US",
+    { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const plural = n => `${n} sermon${n === 1 ? "" : "s"}`;
+
+  // ---- listened marks: { sermonUrl: { w: queue rkey, t: when } }, kept in this browser ----
+  let memory = {};
+  function marks() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return memory; }
+  }
+  function setMark(url, week, on) {
+    const m = marks();
+    if (on) m[url] = { w: week, t: Date.now() }; else delete m[url];
+    memory = m;
+    try { localStorage.setItem(STORE, JSON.stringify(m)); } catch (e) {}
+  }
+
+  // ---- data ----
+  async function getJson(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+    return r.json();
+  }
+  // Record keys are time-ordered, so listing forward from a queue's own key
+  // finds what was added to it without reading the whole account.
+  async function* pages(type, after) {
+    let cursor = after || "";
+    for (;;) {
+      const d = await getJson(`${PDS}/xrpc/com.atproto.repo.listRecords?repo=${DID}` +
+        `&collection=network.cosmik.${type}&limit=100` + (after ? "&reverse=true" : "") +
+        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""));
+      if (d.records?.length) yield d.records;
+      if (!d.cursor || !d.records?.length) return;
+      cursor = d.cursor;
+    }
+  }
+
+  let queuesPromise = null;
+  function loadQueues() {
+    if (!queuesPromise) {
+      queuesPromise = (async () => {
+        const out = [];
+        for await (const recs of pages("collection"))
+          for (const r of recs) {
+            const m = (r.value?.name || "").match(NAME);
+            if (!m) continue;
+            const day = (r.value.description || "").match(/\(([^)]+)\)/);
+            out.push({ uri: r.uri, rkey: rkeyOf(r.uri), date: m[1], day: day ? day[1] : "",
+                       created: new Date(r.value.createdAt).getTime() });
+          }
+        return out.sort((a, b) => b.date.localeCompare(a.date));
+      })();
+      queuesPromise.catch(() => { queuesPromise = null; });
+    }
+    return queuesPromise;
+  }
+
+  // Sermon counts for a batch of weeks: one pass over the links made since the oldest.
+  async function countSermons(queues) {
+    const sets = new Map(queues.map(q => [q.uri, new Set()]));
+    const oldest = queues.map(q => q.rkey).sort()[0];
+    const end = Math.max(...queues.map(q => q.created)) + WINDOW;
+    for await (const recs of pages("collectionLink", oldest)) {
+      for (const r of recs) sets.get(r.value?.collection?.uri)?.add(r.value.card?.uri);
+      if (new Date(recs.at(-1).value.createdAt) > end) break;
+    }
+    return new Map([...sets].map(([k, s]) => [k, s.size]));
+  }
+
+  async function loadSermons(q) {
+    const added = new Map(); // card uri -> when it joined the queue
+    for await (const recs of pages("collectionLink", q.rkey)) {
+      for (const r of recs)
+        if (r.value?.collection?.uri === q.uri && r.value.card?.uri)
+          added.set(r.value.card.uri, r.value.addedAt || r.value.createdAt);
+      if (new Date(recs.at(-1).value.createdAt) - q.created > WINDOW) break;
+    }
+    if (!added.size) return [];
+    const cards = new Map(), notes = new Map();
+    const lastAdded = Math.max(...[...added.values()].map(d => new Date(d).getTime()));
+    for await (const recs of pages("card", q.rkey)) {
+      for (const r of recs) {
+        if (added.has(r.uri)) cards.set(r.uri, r.value);
+        else if (r.value?.type === "NOTE" && added.has(r.value.parentCard?.uri))
+          notes.set(r.value.parentCard.uri, r.value.content?.text || "");
+      }
+      // A note is written moments after its card.
+      if (new Date(recs.at(-1).value.createdAt) - lastAdded > 36e5) break;
+    }
+    // A sermon saved before this queue existed has an older card; fetch it by itself.
+    await Promise.all([...added.keys()].filter(u => !cards.has(u)).map(async u => {
+      const d = await getJson(`${PDS}/xrpc/com.atproto.repo.getRecord?repo=${DID}` +
+        `&collection=network.cosmik.card&rkey=${rkeyOf(u)}`);
+      cards.set(u, d.value);
+    }));
+    return [...added].sort((a, b) => new Date(b[1]) - new Date(a[1]))
+      .map(([u]) => sermon(cards.get(u), notes.get(u)))
+      .filter(Boolean);
+  }
+
+  // Notes read "[Preacher · ]Church, City · Day, Mon D".
+  function sermon(card, note) {
+    const url = card?.content?.url;
+    if (!/^https?:\/\//i.test(url || "")) return null;
+    const m = card.content.metadata || {};
+    const parts = (note || "").split(" · ").map(s => s.trim()).filter(Boolean);
+    const day = parts.length > 1 ? parts.pop() : "";
+    const church = parts.pop() || m.author || m.siteName || new URL(url).hostname;
+    const preacher = parts.join(" · ");
+    let title = m.title || url;
+    // BoxCast titles every service with the channel's name.
+    if (/^All broadcasts for /i.test(title)) title = "Worship service";
+    const host = new URL(url).hostname;
+    const verb = m.type === "audio" ? "Listen"
+      : m.type === "video" || /(^|\.)boxcast\.tv$/.test(host) ? "Watch" : "Open";
+    return { url, title, preacher, church, day, verb, sunday: !day || /^Sunday\b/i.test(day) };
+  }
+
+  // ---- all weeks ----
+  let shown = 0, token = 0;
+
+  function weekRow(q, latest) {
+    const li = el("li", latest ? "latest" : ""), a = el("a");
+    a.href = `#${q.date}`;
+    if (latest) a.appendChild(el("p", "flag", "Most recent"));
+    a.appendChild(el("p", "title", fmtSunday(q.date)));
+    if (q.day) a.appendChild(el("p", "desc", q.day));
+    const meta = el("p", "meta", "Counting sermons…");
+    a.appendChild(meta);
+    li.appendChild(a);
+    $("weekList").appendChild(li);
+    return meta;
+  }
+
+  async function showMore(t) {
+    const all = await loadQueues();
+    if (t !== token) return;
+    const batch = all.slice(shown, shown + PAGE);
+    const metas = batch.map((q, i) => weekRow(q, shown + i === 0));
+    shown += batch.length;
+    $("more").hidden = shown >= all.length;
+    if (!batch.length) return;
+    try {
+      const counts = await countSermons(batch);
+      const heard = Object.values(marks());
+      batch.forEach((q, i) => {
+        const n = counts.get(q.uri), h = Math.min(n, heard.filter(x => x.w === q.rkey).length);
+        metas[i].textContent = !h ? plural(n) : h === n ? `All ${n} listened` : `${h} of ${n} listened`;
+      });
+    } catch (e) {
+      console.error(e);
+      metas.forEach(m => { m.textContent = "Open this week →"; });
+    }
+  }
+  $("moreBtn").addEventListener("click", () => showMore(token).catch(console.error));
+
+  async function showWeeks() {
+    const t = ++token;
+    $("week").hidden = true;
+    $("weeks").hidden = false;
+    document.title = "Sermon Queue";
+    $("weekList").innerHTML = "";
+    $("more").hidden = true;
+    shown = 0;
+    const st = $("weekStatus");
+    st.hidden = false;
+    st.textContent = "Loading weeks…";
+    try {
+      const all = await loadQueues();
+      if (t !== token) return;
+      st.hidden = !!all.length;
+      st.textContent = "No sermon queues yet.";
+      await showMore(t);
+    } catch (e) {
+      if (t !== token) return;
+      console.error(e);
+      st.hidden = false;
+      st.textContent = "Couldn't load the weeks right now. Please try again in a moment.";
+    }
+  }
+
+  // ---- one week ----
+  let open = null; // { q, items }
+
+  const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M7.2 12.4l3.2 3.2 6.4-7"/></svg>';
+
+  function sermonCard(s, done) {
+    const li = el("li", done ? "done" : ""), a = el("a");
+    a.href = s.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.appendChild(el("p", "title", s.preacher || s.church));
+    if (s.preacher) a.appendChild(el("p", "desc", s.church));
+    a.appendChild(el("p", "desc", s.title));
+    a.appendChild(el("p", "meta", [s.day, s.verb].filter(Boolean).join(" · ") + " ↗"));
+    const b = el("button", "mark");
+    b.type = "button";
+    b.innerHTML = CHECK;
+    b.appendChild(el("span", null, done ? "Listened" : "Mark listened"));
+    b.setAttribute("aria-label", `${done ? "Listened. Move back to the queue" : "Mark listened"}: ${s.preacher || s.church}, ${s.title}`);
+    b.addEventListener("click", () => {
+      const at = [...document.querySelectorAll(".mark")].indexOf(b);
+      setMark(s.url, open.q.rkey, !done);
+      renderWeek();
+      $("live").textContent = done ? "Moved back to the queue" : "Moved to Listened";
+      // Keep keyboard users where they were instead of at the top of the page.
+      const all = document.querySelectorAll(".mark");
+      all[Math.min(at, all.length - 1)]?.focus({ preventScroll: true });
+    });
+    li.append(a, b);
+    return li;
+  }
+
+  function renderWeek() {
+    const { q, items } = open, m = marks(), body = $("wBody");
+    const todo = items.filter(s => !m[s.url]);
+    const done = items.filter(s => m[s.url]).sort((a, b) => m[b.url].t - m[a.url].t);
+    $("wSub").textContent = [q.day, done.length ? `${done.length} of ${items.length} listened` : plural(items.length)]
+      .filter(Boolean).join(" · ");
+    body.innerHTML = "";
+    if (!items.length) { body.appendChild(el("p", "status", "No sermons in this queue yet.")); return; }
+    const section = (label, list, isDone) => {
+      if (!list.length) return;
+      body.appendChild(el("h3", null, `${label} (${list.length})`));
+      const ul = el("ul");
+      list.forEach(s => ul.appendChild(sermonCard(s, isDone)));
+      body.appendChild(ul);
+    };
+    if (!todo.length) body.appendChild(el("p", "status", "You've listened to everything this week."));
+    section("Sunday", todo.filter(s => s.sunday), false);
+    section("Midweek and other services", todo.filter(s => !s.sunday), false);
+    section("Listened", done, true);
+  }
+
+  async function showWeek(date) {
+    const t = ++token;
+    open = null;
+    $("weeks").hidden = true;
+    $("week").hidden = false;
+    $("wTitle").textContent = fmtSunday(date);
+    $("wSub").textContent = "";
+    $("wBody").innerHTML = "";
+    $("wBody").appendChild(el("p", "status", "Loading sermons…"));
+    document.title = `${fmtSunday(date)} · Sermon Queue`;
+    window.scrollTo(0, 0);
+    $("wTitle").focus({ preventScroll: true });
+    try {
+      const q = (await loadQueues()).find(x => x.date === date);
+      const items = q ? await loadSermons(q) : null;
+      if (t !== token) return;
+      if (!q) { $("wBody").firstChild.textContent = "There's no sermon queue for this date."; return; }
+      open = { q, items };
+      renderWeek();
+    } catch (e) {
+      if (t !== token) return;
+      console.error(e);
+      $("wBody").innerHTML = "";
+      $("wBody").appendChild(el("p", "status", "Couldn't load this week's sermons. Please try again in a moment."));
+    }
+  }
+
+  function route() {
+    const m = location.hash.match(/^#(\d{4}-\d{2}-\d{2})$/);
+    if (m && !isNaN(new Date(`${m[1]}T12:00:00Z`))) showWeek(m[1]); else showWeeks();
+  }
+  addEventListener("hashchange", route);
+  // Another tab changed a mark.
+  addEventListener("storage", e => { if (e.key === STORE && open && !$("week").hidden) renderWeek(); });
+  route();
+}
+</script>
+</body>
+</html>
