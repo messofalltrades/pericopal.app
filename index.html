@@ -82,6 +82,36 @@
   .tabs button[aria-selected="true"] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
   .tabs button:hover { color: var(--blue); }
 
+  /* A link with its "Mark read" button. */
+  .item { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+          transition: border-color .15s, background .15s; }
+  .item > a, .item > a:hover, .item > a:focus-visible { flex: 1; background: transparent; border: 0; overflow-wrap: anywhere; }
+  .item :focus-visible { outline: 3px solid var(--blue); outline-offset: -4px; }
+  .mark { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 6px; font: inherit; font-size: 11px; line-height: 1.3;
+          color: var(--muted); background: transparent; border: 0; border-left: 1px solid var(--line);
+          border-radius: 0 6px 6px 0; padding: 10px 6px; cursor: pointer; }
+  .mark svg { width: 26px; height: 26px; }
+  .mark circle { fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .mark path { fill: none; stroke: transparent; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .done { background: transparent; }
+  .done .title { color: var(--muted); }
+  .done .desc { color: var(--muted); }
+  .done .mark circle { fill: var(--blue); stroke: var(--blue); }
+  .done .mark path { stroke: var(--card); }
+  /* Only for a real pointer: on touch screens the hover look sticks to whatever
+     card slides under the finger after one is marked. */
+  @media (hover: hover) and (pointer: fine) {
+    .item:hover { border-color: var(--blue); background: #fff; }
+    .done:hover { background: transparent; }
+    .mark:hover { color: var(--blue); }
+  }
+  @media (max-width: 480px) {
+    .item > a { padding: 14px; }
+    .mark { width: 78px; }
+  }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
            font-size: 13px; color: var(--muted); display: flex; gap: 18px; flex-wrap: wrap; }
   .operator { margin-left: auto; }
@@ -123,6 +153,7 @@
     <p class="cmeta"><span id="ccount" hidden></span></p>
     <div id="cbody"><p class="status">Loading links…</p></div>
   </main>
+  <p class="sr" id="live" aria-live="polite"></p>
 
   <footer>
     <a href="https://bsky.app/profile/pericopal.app">@pericopal.app on Bluesky</a>
@@ -406,9 +437,48 @@
     return siteName || host;
   }
 
-  function linkCard(it) {
+  // ---- read marks: { urlKey: when }, kept in this browser ----
+  // Kept by web address, so a link marked in one collection is marked in every one.
+  const STORE = "pericopal-read";
+  let memory = {}; // used when the browser won't store anything, as in some embeds
+  function marks() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || memory; } catch (e) { return memory; }
+  }
+  function setMark(key, on) {
+    const m = marks();
+    if (on) m[key] = Date.now(); else delete m[key];
+    memory = m;
+    try { localStorage.setItem(STORE, JSON.stringify(m)); } catch (e) {}
+  }
+  const markKey = it => urlKey(it.card.content.url);
+
+  const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M7.2 12.4l3.2 3.2 6.4-7"/></svg>';
+  let renderOpen = null; // redraws the open collection from what's already loaded
+
+  function markButton(it, done, title) {
+    const av = mediaKind(it.card.content.url) === "av";
+    const b = el("button", "mark");
+    b.type = "button";
+    b.innerHTML = CHECK;
+    const on = av ? "Played" : "Read", off = av ? "Mark played" : "Mark read";
+    b.appendChild(el("span", null, done ? on : off));
+    b.setAttribute("aria-label", `${done ? `${on}. Move back to the list` : off}: ${title}`);
+    b.addEventListener("click", () => {
+      const visible = () => [...$("cbody").querySelectorAll(".mark")].filter(x => !x.closest("[hidden]"));
+      const at = visible().indexOf(b);
+      setMark(markKey(it), !done);
+      renderOpen?.();
+      $("live").textContent = done ? "Moved back to the list" : "Moved to Done";
+      // Keep keyboard users where they were instead of at the top of the page.
+      const all = visible();
+      all[Math.min(at, all.length - 1)]?.focus({ preventScroll: true });
+    });
+    return b;
+  }
+
+  function linkCard(it, done) {
     const c = it.card.content, m = c.metadata || {};
-    const li = el("li"), a = el("a");
+    const li = el("li", done ? "item done" : "item"), a = el("a");
     a.href = c.url;
     a.target = "_blank";
     a.rel = "noopener";
@@ -445,7 +515,7 @@
       });
     }
     a.appendChild(meta);
-    li.appendChild(a);
+    li.append(a, markButton(it, done, gw ? "All the readings" : m.title || c.url));
     return li;
   }
 
@@ -468,20 +538,24 @@
     return "read";
   }
 
-  // A list of links, split into Read and Watch / listen (each in its original order).
+  // A list of links, split into Read and Watch / listen (each in its original order),
+  // then the ones marked in this browser, latest first.
   function groupedLinks(items) {
     const frag = document.createDocumentFragment();
     const groups = [
       { label: "Read", items: [] },
-      { label: "Watch / listen", items: [] }
+      { label: "Watch / listen", items: [] },
+      { label: "Done", items: [], done: true }
     ];
+    const m = marks();
     for (const it of items)
-      groups[mediaKind(it.card.content.url) === "av" ? 1 : 0].items.push(it);
+      groups[m[markKey(it)] ? 2 : mediaKind(it.card.content.url) === "av" ? 1 : 0].items.push(it);
+    groups[2].items.sort((a, b) => m[markKey(b)] - m[markKey(a)]);
     for (const g of groups) {
       if (!g.items.length) continue;
       frag.appendChild(el("h4", "kind", `${g.label} (${g.items.length})`));
       const ul = el("ul");
-      g.items.forEach(it => ul.appendChild(linkCard(it)));
+      g.items.forEach(it => ul.appendChild(linkCard(it, !!g.done)));
       frag.appendChild(ul);
     }
     return frag;
@@ -515,7 +589,7 @@
     return frag;
   }
 
-  function tabbed(links, community, indexOk) {
+  function tabbed(links, community, indexOk, tab) {
     const wrap = el("div");
     const bar = el("div", "tabs");
     bar.setAttribute("role", "tablist");
@@ -541,16 +615,18 @@
       bar.appendChild(b); wrap.appendChild(panel);
     });
     function select(i) {
+      tab.open = i; // so marking a link doesn't switch tabs
       buttons.forEach((b, j) => b.setAttribute("aria-selected", String(i === j)));
       panels.forEach((p, j) => { p.hidden = i !== j; });
     }
     wrap.prepend(bar);
-    select(0);
+    select(tab.open);
     return wrap;
   }
 
   async function showDetail(rkey) {
     const token = ++detailToken;
+    renderOpen = null;
     $("home").hidden = true;
     $("detail").hidden = false;
     window.scrollTo(0, 0);
@@ -593,28 +669,32 @@
           return (ra ? READING_ORDER.indexOf(ra.code) : 9) - (rb ? READING_ORDER.indexOf(rb.code) : 9);
         });
 
-      $("ccount").textContent = `${links.length} link${links.length === 1 ? "" : "s"}`;
       $("ccount").hidden = !!subs.length;
-      body.innerHTML = "";
-
-      const me = { rkey, name: title };
-      // Open collections get two tabs: Pericopal's links, and links others have added.
-      if (!subs.length && (v.accessType !== "CLOSED" || community.length)) {
-        body.appendChild(tabbed(links, community, indexOk));
-        return;
-      }
-      if (!links.length && !subs.length) {
-        body.appendChild(el("p", "status", "No links in this collection yet."));
-        return;
-      }
-      if (subs.length) {
-        if (links.length)
-          body.appendChild(section("For all the readings", null, groupedLinks(links)));
-        body.appendChild(section("One collection for each reading",
-          "Sermons, podcasts and commentary on each text.", subs.map(it => collectionCard(it.sub, me))));
-      } else {
-        body.appendChild(groupedLinks(links));
-      }
+      const me = { rkey, name: title }, tab = { open: 0 };
+      renderOpen = () => {
+        const m = marks(), done = links.filter(it => m[markKey(it)]).length;
+        const count = `${links.length} link${links.length === 1 ? "" : "s"}`;
+        $("ccount").textContent = done ? `${done} of ${count} done` : count;
+        body.innerHTML = "";
+        // Open collections get two tabs: Pericopal's links, and links others have added.
+        if (!subs.length && (v.accessType !== "CLOSED" || community.length)) {
+          body.appendChild(tabbed(links, community, indexOk, tab));
+          return;
+        }
+        if (!links.length && !subs.length) {
+          body.appendChild(el("p", "status", "No links in this collection yet."));
+          return;
+        }
+        if (subs.length) {
+          if (links.length)
+            body.appendChild(section("For all the readings", null, groupedLinks(links)));
+          body.appendChild(section("One collection for each reading",
+            "Sermons, podcasts and commentary on each text.", subs.map(it => collectionCard(it.sub, me))));
+        } else {
+          body.appendChild(groupedLinks(links));
+        }
+      };
+      renderOpen();
     } catch (err) {
       if (token !== detailToken) return;
       console.error(err);
@@ -626,6 +706,7 @@
 
   function showHome(which) {
     detailToken++;
+    renderOpen = null;
     parent = null;
     $("detail").hidden = true;
     $("home").hidden = false;
@@ -642,6 +723,8 @@
   }
 
   addEventListener("hashchange", route);
+  // Another tab changed a mark.
+  addEventListener("storage", e => { if (e.key === STORE) renderOpen?.(); });
   route();
 }
 </script>
