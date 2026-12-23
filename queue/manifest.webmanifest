@@ -4,8 +4,8 @@
   "start_url": "/queue/",
   "scope": "/queue/",
   "display": "browser",
-  "background_color": "#f3efe6",
-  "theme_color": "#c9a23a",
+  "background_color": "#2f4a8a",
+  "theme_color": "#2f4a8a",
   "icons": [
     {
       "src": "icon-192.png",
