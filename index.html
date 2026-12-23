@@ -686,10 +686,13 @@
           return;
         }
         if (subs.length) {
-          if (links.length)
-            body.appendChild(section("For all the readings", null, groupedLinks(links)));
+          const todo = links.filter(it => !m[markKey(it)]);
+          if (todo.length)
+            body.appendChild(section("For all the readings", null, groupedLinks(todo)));
           body.appendChild(section("One collection for each reading",
             "Sermons, podcasts and commentary on each text.", subs.map(it => collectionCard(it.sub, me))));
+          // Done stays at the very bottom, below the reading collections.
+          body.appendChild(groupedLinks(links.filter(it => m[markKey(it)])));
         } else {
           body.appendChild(groupedLinks(links));
         }
