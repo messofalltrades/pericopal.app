@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
+<title>Pericopal: sign-in test</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../avatar.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f3efe6; --card: #fbf9f4; --ink: #1f1d1a; --muted: #5c574e;
+    --line: #ddd6c8; --blue: #2f4a8a; --gold: #c9a23a;
+    --font: "Space Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 var(--font); letter-spacing: 0.01em; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 56px 20px 72px; }
+
+  header { display: flex; align-items: center; gap: 20px; margin-bottom: 28px; }
+  header svg { display: block; width: 88px; height: 88px; flex: none; overflow: visible; }
+  h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.1; margin: 0; }
+  h1 em { color: var(--blue); }
+  .home-link { color: inherit; text-decoration: none; display: block; }
+  header > .home-link { flex: none; }
+  h1 .home-link { display: inline; }
+  .home-link:hover, .home-link:focus-visible { color: var(--blue); }
+  .tag { margin: 6px 0 0; color: var(--muted); font-style: italic; font-size: 17px; }
+
+  .intro { margin: 0 0 36px; padding: 18px 20px; background: var(--card);
+           border: 1px solid var(--line); border-left: 0; border-radius: 6px;
+           box-shadow: inset 4px 0 0 var(--gold); }
+  .intro p { margin: 0 0 10px; } .intro p:last-child { margin: 0; }
+
+  h2 { font-size: 20px; margin: 0 0 14px; display: flex; justify-content: space-between;
+       align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h2 a { font-size: 14px; font-weight: 400; font-style: italic; }
+  a { color: var(--blue); }
+  a:hover { color: #1e3160; }
+
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  li a { display: block; padding: 14px 18px; color: inherit; text-decoration: none;
+         background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+         transition: border-color .15s, background .15s; }
+  li a:hover, li a:focus-visible { border-color: var(--blue); background: #fff; outline: none; }
+  .title { font-weight: 700; margin: 0; color: var(--blue); }
+  .desc { margin: 4px 0 0; font-size: 14px; }
+  .meta { margin: 8px 0 0; font-size: 12px; font-style: italic; color: var(--muted); }
+  .status { color: var(--muted); font-style: italic; padding: 8px 0; }
+  .more { margin-top: 16px; text-align: center; }
+  .more button { font: inherit; font-size: 14px; padding: 10px 18px; min-height: 44px;
+                 background: transparent; color: var(--blue); border: 1px solid var(--blue);
+                 border-radius: 6px; cursor: pointer; }
+  .more button:hover { background: var(--blue); color: var(--bg); }
+
+  .back { display: inline-block; margin-bottom: 14px; font-size: 14px; }
+  .ctitle { font-size: clamp(22px, 4.5vw, 28px); line-height: 1.2; margin: 0 0 8px; }
+  .cdesc { margin: 0 0 10px; }
+  .cmeta { margin: 0 0 20px; font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .site { margin: 0 0 2px; font-size: 12px; color: var(--muted); text-transform: none; }
+  .desc.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .by { color: var(--gold); font-style: normal; font-weight: 700; }
+  .sec { font-size: 15px; margin: 28px 0 4px; }
+  .sec + .hint { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+  .open { color: var(--blue); font-style: normal; }
+  .kind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+          color: var(--muted); margin: 22px 0 10px; }
+  .kind:first-child, .sec + .kind { margin-top: 4px; }
+  [hidden] { display: none !important; }
+
+  .tabs { display: flex; gap: 6px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+  .tabs button { font: inherit; font-size: 14px; padding: 10px 14px; min-height: 44px;
+                 background: transparent; color: var(--muted); border: 0;
+                 border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
+  .tabs button:hover { color: var(--blue); }
+
+  /* A link with its "Mark read" button. */
+  .item { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+          transition: border-color .15s, background .15s; }
+  .item > a, .item > a:hover, .item > a:focus-visible { flex: 1; background: transparent; border: 0; overflow-wrap: anywhere; }
+  .item :focus-visible { outline: 3px solid var(--blue); outline-offset: -4px; }
+  .mark { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 6px; font: inherit; font-size: 11px; line-height: 1.3;
+          color: var(--muted); background: transparent; border: 0; border-left: 1px solid var(--line);
+          border-radius: 0 6px 6px 0; padding: 10px 6px; cursor: pointer; }
+  .mark svg { width: 26px; height: 26px; }
+  .mark circle { fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .mark path { fill: none; stroke: transparent; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .done { background: transparent; }
+  .done .title { color: var(--muted); }
+  .done .desc { color: var(--muted); }
+  .done .mark circle { fill: var(--blue); stroke: var(--blue); }
+  .done .mark path { stroke: var(--card); }
+  /* Only for a real pointer: on touch screens the hover look sticks to whatever
+     card slides under the finger after one is marked. */
+  @media (hover: hover) and (pointer: fine) {
+    .item:hover { border-color: var(--blue); background: #fff; }
+    .done:hover { background: transparent; }
+    .mark:hover { color: var(--blue); }
+  }
+  @media (max-width: 480px) {
+    .item > a { padding: 14px; }
+    .mark { width: 78px; }
+  }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
+           font-size: 13px; color: var(--muted); display: flex; gap: 18px; flex-wrap: wrap; }
+  .operator { margin-left: auto; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* ---- additions for the sign-in test ---- */
+  .testbar { margin: 0 0 24px; font-size: 13px; color: var(--muted); }
+  .nav { display: flex; gap: 6px 18px; align-items: center; flex-wrap: wrap; margin: 0 0 28px;
+         padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  .nav a[aria-current] { font-weight: 700; text-decoration: none; }
+  .who { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .btn { font: inherit; font-size: 14px; line-height: 1.35; padding: 9px 14px; min-height: 44px; background: transparent;
+         color: var(--blue); border: 1px solid var(--blue); border-radius: 6px; cursor: pointer; }
+  .btn.main { background: var(--blue); color: var(--bg); }
+  .btn.quiet { border-color: transparent; text-decoration: underline; padding: 9px 4px; }
+  .btn:focus-visible, dialog :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .item { flex-wrap: wrap; }
+  .item > a { flex: 1 1 0; }
+  .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+          padding: 10px 14px; border-top: 1px solid var(--line); }
+  .acts .btn { font-size: 13px; }
+  .btn[aria-pressed="true"] { background: var(--blue); color: var(--card); }
+  .btn[aria-busy="true"] { opacity: .65; cursor: progress; }
+  .rec { flex: 1 1 100%; margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .box { margin: 0 0 24px; padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+         box-shadow: inset 4px 0 0 var(--gold); }
+  .box p { margin: 0 0 10px; }
+  .box .big { font-weight: 700; font-size: 18px; margin: 0 0 6px; }
+  .box .small { font-size: 13px; color: var(--muted); }
+  .box ul { gap: 4px; margin: 0 0 12px; font-size: 14px; }
+  .box li a { display: inline; padding: 0; background: transparent; border: 0; color: var(--blue); text-decoration: underline; overflow-wrap: anywhere; }
+  .box li a:hover { background: transparent; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .addrow { margin: 0 0 16px; }
+  dialog { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+           width: min(520px, calc(100vw - 32px)); padding: 22px; max-height: calc(100dvh - 32px); overflow: auto; }
+  dialog::backdrop { background: rgba(31, 29, 26, .5); }
+  dialog h2 { font-size: 20px; margin: 0 0 10px; display: block; }
+  dialog p { margin: 0 0 12px; font-size: 14px; }
+  dialog fieldset { border: 0; margin: 0 0 14px; padding: 0; }
+  dialog legend { font-weight: 700; margin: 0 0 6px; padding: 0; }
+  dialog label { display: block; font-size: 14px; }
+  dialog .lab { font-weight: 700; margin: 0 0 4px; }
+  dialog .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+  dialog input[type=text], dialog input[type=url] { font: inherit; font-size: 16px; width: 100%; min-height: 44px; padding: 8px 10px;
+           color: var(--ink); background: #fff; border: 1px solid var(--muted); border-radius: 6px; margin: 0 0 12px; }
+  dialog input[type=radio], dialog input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
+  .err { color: #9b1c1c; font-size: 14px; min-height: 0; margin: 0 0 12px; }
+  .err:empty { display: none; }
+  #toast { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0 auto; max-width: 480px; padding: 12px 16px;
+           background: var(--ink); color: var(--bg); border-radius: 8px; font-size: 14px; z-index: 5; }
+  #toast:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="home-link" href="#" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 100 100" role="img" aria-label="Pericopal logo">
+      <path d="M0 50 C0 .7 .7 0 50 0 S100 .7 100 50 99.3 100 50 100 0 99.3 0 50 Z" fill="#f3efe6" stroke="#ddd6c8" stroke-width="1.2"/>
+      <path d="M40 23.5 H55 A13.5 13.5 0 0 1 55 50.5 H40" fill="none" stroke="#2f4a8a" stroke-width="11"/>
+      <polygon points="34.25,19.25 43.75,19.25 43.75,82 39,76.5 34.25,82" fill="#c9a23a" stroke="#2f4a8a" stroke-width="2.5"/>
+    </svg></a>
+    <div>
+      <h1><a class="home-link" href="#">Pericopal</a></h1>
+      <p class="tag">Resource collections for sermon prep</p>
+    </div>
+  </header>
+
+  <p class="testbar">This is a test copy with sign-in. The regular site is <a href="/">pericopal.app</a>.</p>
+  <nav class="nav" aria-label="Pages">
+    <a href="#" id="navHome">Services</a>
+    <a href="#mine" id="navMine">My sermons</a>
+    <div class="who" id="who"></div>
+  </nav>
+
+  <main id="home">
+    <section>
+      <a class="back" id="homeBack" href="#" hidden>← Upcoming</a>
+      <h2 id="listTitle">Upcoming</h2>
+      <ul id="list"><li class="status">Loading collections…</li></ul>
+      <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
+      <div class="more" id="pastLink"><a href="#past">Past services →</a></div>
+    </section>
+  </main>
+
+  <main id="detail" hidden>
+    <a class="back" id="back" href="#">← Upcoming</a>
+    <h2 class="ctitle" id="ctitle">Loading…</h2>
+    <p class="cdesc" id="cdesc" hidden></p>
+    <p class="cmeta"><span id="ccount" hidden></span></p>
+    <div id="sermonBox"></div>
+    <div id="cbody"><p class="status">Loading links…</p></div>
+  </main>
+
+  <main id="mine" hidden>
+    <a class="back" id="mineBack" href="#mine" hidden>← My sermons</a>
+    <h2 class="ctitle" id="mineTitle">My sermons</h2>
+    <div id="mineBody"></div>
+  </main>
+  <p class="sr" id="live" aria-live="polite"></p>
+  <p id="toast" role="status"></p>
+
+  <footer>
+    <a href="https://bsky.app/profile/pericopal.app">@pericopal.app on Bluesky</a>
+    <a href="https://semble.so/profile/pericopal.app">Pericopal on Semble</a>
+    <a href="privacy.html">Privacy</a>
+    <span class="operator">Operated by <a href="https://joelwerner.me">joelwerner.me</a></span>
+  </footer>
+</div>
+
+<dialog id="signInDialog" aria-labelledby="signInTitle">
+  <form method="dialog" novalidate>
+    <h2 id="signInTitle">Sign in with your Bluesky account</h2>
+    <p id="signInWhy"></p>
+    <label class="lab" for="handle">Your handle</label>
+    <input type="text" id="handle" placeholder="you.bsky.social" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="signInErr">
+    <p class="err" id="signInErr" aria-live="polite"></p>
+    <p>You'll approve this on your own account's page. Pericopal never sees your password and can't post or read messages for you.</p>
+    <p>What you save is public, under your name. <a href="privacy.html">Privacy</a></p>
+    <div class="row"><button class="btn main" type="submit" id="signInGo">Continue</button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="textDialog" aria-labelledby="textTitle">
+  <form method="dialog" novalidate>
+    <h2 id="textTitle"></h2>
+    <fieldset><legend>Which text are you preaching?</legend><div id="textOptions"></div></fieldset>
+    <div id="otherWrap" hidden><label class="lab" for="otherText">Your text</label>
+    <input type="text" id="otherText" maxlength="120" placeholder="Romans 8:28-39" autocomplete="off" aria-describedby="textErr"></div>
+    <p class="err" id="textErr" aria-live="polite"></p>
+    <p>This is saved to your account as a closed Semble collection. Only you can add to it, but anyone can see it.</p>
+    <div class="row"><button class="btn main" type="submit" id="textGo"></button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="addDialog" aria-labelledby="addTitle">
+  <form method="dialog" novalidate>
+    <h2 id="addTitle">Add a link</h2>
+    <p>Share something that helps with preaching <span id="addRef"></span>.</p>
+    <label class="lab" for="addUrl">Web address</label>
+    <input type="url" id="addUrl" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="https://" aria-describedby="addErr">
+    <label class="lab" for="addName">Title</label>
+    <input type="text" id="addName" maxlength="300" autocomplete="off" placeholder="Fills in by itself" aria-describedby="addErr">
+    <label class="opt" id="addAlsoWrap" hidden><input type="checkbox" id="addAlso"> <span>Also save to my sermon</span></label>
+    <p class="err" id="addErr" aria-live="polite"></p>
+    <p>Links are public, under your name. Please leave out anything personal or pastorally sensitive. Links that don't fit may be hidden.</p>
+    <div class="row"><button class="btn main" type="submit" id="addGo">Add link</button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="sureDialog" aria-labelledby="sureTitle">
+  <form method="dialog" novalidate>
+    <h2 id="sureTitle"></h2>
+    <p id="sureText"></p>
+    <div class="row"><button class="btn main" type="submit" id="sureGo"></button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
