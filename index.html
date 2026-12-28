@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="design.css?v=1">
+<link rel="stylesheet" href="design.css?v=2">
 <style>
   /* Colors, fonts and text sizes come from design.css. Use only the names listed there. */
   * { box-sizing: border-box; min-width: 0; }
@@ -147,9 +147,10 @@
   #ribbon[aria-busy] { opacity: .6; }
   .ribbon { width: 24px; height: 28px; }
   .ribbon path { fill: transparent; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; transition: fill .15s; }
-  #ribbon[aria-pressed="true"] .ribbon path, #readings .ribbon path { fill: var(--gold); stroke: var(--dark-blue); }
+  #ribbon[aria-pressed="true"] .ribbon path, #readings .ribbon path { fill: var(--gold); }
+  #readings button[aria-pressed="true"] .ribbon path { stroke: var(--edge); }
   li a > .ribbon { position: absolute; top: -1px; right: 16px; }
-  li a > .ribbon path { fill: var(--gold); stroke: var(--dark-blue); }
+  li a > .ribbon path { fill: var(--gold); }
   #readings button { position: relative; }
   #readings .ribbon { position: absolute; top: -3px; right: 5px; width: 12px; height: 15px; }
   .sample { display: inline-block; margin: 0 0 10px; padding: 2px 8px; font-size: var(--tiny); color: var(--muted);

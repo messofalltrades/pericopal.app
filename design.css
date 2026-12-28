@@ -33,6 +33,7 @@
   --red: #9b1c1c;       /* error messages only */
   --rail: var(--line);  /* the strip behind the tabs */
   --tab: var(--card);   /* the chosen tab on it */
+  --edge: var(--light-blue); /* the bookmark's edge on a solid button; everywhere else it is --blue */
 }
 :root, ::backdrop { --shade: rgb(19 26 44 / .6); } /* see-through navy, behind a box that opens */
 
@@ -49,5 +50,6 @@
     --red: #ff9c94;
     --rail: var(--card);
     --tab: var(--line);
+    --edge: var(--navy);
   }
 }
