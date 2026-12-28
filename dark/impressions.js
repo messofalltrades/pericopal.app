@@ -174,7 +174,7 @@ const begun = e => !!e && (answered(e) > 0 || e.marks?.length > 0 || e.extra?.le
 const keyOf = t => t.rkey ? `c:${t.rkey}` : `t:${plainRef(t.typed || t.ref)}${t.mark ? `~${t.mark}` : ""}`;
 const plainRef = r => r.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").replace(/\s*([-:,])\s*/g, "$1").trim();
 const addressOf = (t, page) => `#fi/${t.rkey || `t/${encodeURIComponent(t.typed || t.ref)}${t.mark ? `~${t.mark}` : ""}`}${page ? `/${page}` : ""}`;
-export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|t\/[A-Za-z0-9%.,:()-]{1,150}(?:~[a-z0-9]{6,12})?)(\/(page|post))?)?$/;
+export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|s\/[A-Za-z0-9]{1,60}|t\/[A-Za-z0-9%.,:()-]{1,150}(?:~[a-z0-9]{6,12})?)(\/(page|post))?)?$/;
 
 export function impressions(site) {
   const { $, el, button, link, toast, icon } = site;
@@ -183,8 +183,23 @@ export function impressions(site) {
   const svg = d => { const s = el("span", "ic"); s.innerHTML = icon(d); return s; };
   const entryOf = t => store().entries[keyOf(t)];
 
-  // ---- the row among a reading's resources ----
-  let justHidden = null; // the reading whose row was hidden a moment ago, so it can be undone
+  // ---- which sermon they belong to ----
+  // First impressions go with a sermon: the text chosen for a service in My sermons. A sermon on one
+  // of the service's readings is filed under that reading. One on another text is filed under the
+  // text and the service's date, so the same text years later is a new one.
+  const stamp = date => date.replace(/-/g, "");
+  const idOf = (date, ref) => `${date} ${plainRef(ref)}`; // what Hide remembers
+  function ofSermon(s) {
+    const ref = s.text && plainRef(s.text), season = 120 * 864e5;
+    if (!ref) return null;
+    return Object.values(store().entries).filter(e => begun(e) && [e.ref, e.typed || ""].some(r => plainRef(r) === ref) &&
+      (e.base ? e.base.slice(0, 10) === s.date : Math.abs(Date.parse(s.date) - startOf(e)) <= season)) // no service on it: from before they were tied to sermons
+      .sort((a, b) => Number(b.done) - Number(a.done) || b.updated - a.updated)[0] || null;
+  }
+  const noteFor = s => { const e = ofSermon(s); return !e ? "" : e.done ? "First impressions recorded" : "First impressions started"; };
+
+  // ---- the rows that lead here ----
+  let justHidden = null; // the text whose row was hidden a moment ago, so it can be undone
   function goldRow(title, small, href, onHide) {
     const row = el("div", "gold"), a = el("a");
     a.href = href;
@@ -201,16 +216,14 @@ export function impressions(site) {
     return row;
   }
   const sub = (lead, rest) => { const s = el("span"); if (lead) s.append(el("b", null, lead), " · "); s.append(rest); return s; };
-  const focusOn = key => document.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
-  function forReading(r) {
-    const id = r.rkey || keyOf(r);
+  const titleFor = e => begun(e) ? "Finish first impressions" : "Record first impressions";
+  // `e` is what's recorded so far, `small` the line to show when that's nothing.
+  function offer(id, e, small, href) {
     if (justHidden !== id) justHidden = null;
-    const s = store(), e = entryOf(r), out = { top: null, hidden: [], mine: null };
-    if (e?.done) { out.mine = mineRow(e); return out; }
+    const s = store(), out = { top: null, hidden: [] };
     const quiet = (text, key, work) => { const b = button("quiet", text, work); b.dataset.key = key; return b; };
     if (!s.off && !s.hidden[id]) {
-      const n = answered(e);
-      out.top = goldRow(n ? "Finish first impressions" : "Record first impressions", sub("Pericopal", n ? `${n} of 9 done` : "9 questions"), addressOf(r), () => {
+      out.top = goldRow(titleFor(e), begun(e) ? sub("Pericopal", `${answered(e)} of 9 done`) : small, href, () => {
         change(x => { x.hidden[id] = Date.now(); });
         justHidden = id;
         site.redraw("fi:undo");
@@ -218,7 +231,7 @@ export function impressions(site) {
       });
     } else if (justHidden === id) {
       const p = el("div", "fihid"), row = el("div");
-      p.append(el("span", null, s.off ? "First impressions is hidden on every text. It's still on My sermons." : "First impressions is hidden for this text."), row);
+      p.append(el("span", null, s.off ? "First impressions is hidden on every text. My sermons has a button to bring it back." : "First impressions is hidden for this text."), row);
       row.append(quiet("Undo", "fi:undo", () => {
         change(x => { delete x.hidden[id]; x.off = false; });
         justHidden = null;
@@ -232,39 +245,72 @@ export function impressions(site) {
       out.top = p;
     }
     if (!s.off && s.hidden[id]) {
-      const li = el("li", "res hid"), t = el("span", "title", "Record first impressions"), side = el("div", "side");
+      const li = el("li", "res hid"), t = el("span", "title", titleFor(e)), side = el("div", "side");
       const b = button("", "Unhide", () => {
         change(x => { delete x.hidden[id]; });
         justHidden = null;
         site.redraw("fi:hide");
       });
-      b.setAttribute("aria-label", "Unhide: Record first impressions");
+      b.setAttribute("aria-label", `Unhide: ${titleFor(e)}`);
       side.append(b);
       li.append(t, side);
       out.hidden.push(li);
     }
     return out;
   }
-  // The first impressions behind a sermon: the ones on its reading, or on the same text typed by hand
-  // within a few months of it, since people come back to a text years later.
-  const DAY = 864e5, SEASON = 120 * DAY;
-  function ofSermon(s) {
-    const ref = s.text && plainRef(s.text);
-    if (!ref) return null;
-    return Object.values(store().entries).filter(e => begun(e) && (e.base ? e.base.slice(0, 10) === s.date && plainRef(e.ref) === ref
-      : [e.ref, e.typed || ""].some(r => plainRef(r) === ref) && Math.abs(Date.parse(s.date) - startOf(e)) <= SEASON))
-      .sort((a, b) => Number(b.done) - Number(a.done) || b.updated - a.updated)[0] || null;
+  // Among a reading's resources. It's offered on the text they're preaching, or on every reading
+  // until they've picked one. Starting it picks that text, the way saving a resource does.
+  function forReading(r, base) {
+    const e = entryOf(r), s = site.sermonFor(base);
+    if (e?.done) return { top: null, hidden: [], mine: mineRow(e) };
+    if (!begun(e) && (site.accountState() === "wait" || base.slice(0, 10) < site.today() || (s?.text && plainRef(s.text) !== plainRef(r.ref)))) return { top: null, hidden: [], mine: null };
+    const out = offer(idOf(base.slice(0, 10), r.ref), e, s?.text ? sub("Pericopal", "9 questions") : sub(null, "9 questions · Adds to My sermons"), addressOf(r));
+    if (!site.me() && !begun(e)) out.top?.querySelector("a")?.addEventListener("click", ev => {
+      ev.preventDefault();
+      site.askSignIn("Sign in to record first impressions. They go with your sermon on this text.");
+    });
+    return { ...out, mine: null };
   }
-  const recorded = s => !!ofSermon(s)?.done;
-  // The row on a sermon's own page. `reading` is undefined until it's known whether Pericopal has the text.
-  function forSermon(s, reading) {
+  // On a sermon's own page. A past sermon only shows what was recorded.
+  function forSermon(s) {
     const e = ofSermon(s);
     if (e?.done) return mineRow(e);
-    if (e) return forReading(e).top;
-    if (!s.text || reading === undefined || s.date < site.today()) return null;
-    const t = reading || { ref: s.text };
-    if (entryOf(t)?.done) return goldRow("Record first impressions", sub("Pericopal", "9 questions"), "#fi"); // that was for an earlier year, and #fi asks which
-    return forReading(t).top;
+    if (!s.text || (!e && s.date < site.today())) return null;
+    return offer(idOf(s.date, s.text), e, sub("Pericopal", "9 questions"), `#fi/s/${s.rkey}`).top;
+  }
+  // At the top of My sermons: the next sermon that doesn't have them yet.
+  function next(sermons) {
+    const { off, hidden } = store();
+    const s = off ? null : sermons.filter(x => x.text && x.date >= site.today() && !hidden[idOf(x.date, x.text)] && !ofSermon(x)?.done)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    return s ? goldRow(titleFor(ofSermon(s)), sub(s.text, s.day), `#fi/s/${s.rkey}`) : null;
+  }
+  // At the end of My sermons: first impressions with no sermon to open them from (the sermon was
+  // deleted, or its text changed), and the way back for someone who hid the offer.
+  function rest(sermons) {
+    const out = [], filed = new Set(sermons.map(ofSermon).filter(Boolean).map(keyOf)), { off, hidden, entries } = store();
+    const others = Object.values(entries).filter(e => begun(e) && !filed.has(keyOf(e))).sort((a, b) => b.updated - a.updated);
+    if (others.length) {
+      const ul = el("ul", "rows");
+      others.forEach(e => {
+        const li = el("li", "res"), a = el("a"), main = el("span", "main");
+        a.href = addressOf(e, e.done ? "page" : "");
+        main.append(el("span", "title", e.ref), el("span", "src", `${whenOf(e)} · ${e.post ? "Posted on Leaflet" : e.done ? "Finished" : `${answered(e)} of 9 answered`}`));
+        a.append(main, svg(forward));
+        li.append(a);
+        ul.append(li);
+      });
+      const box = el("section", "fiothers");
+      box.append(el("h3", "sec", site.me() ? "Other first impressions" : "First impressions in this browser"), ul);
+      out.push(box);
+    }
+    if (off || Object.keys(hidden).length) out.push(button("quiet", "Show first impressions again", () => {
+      change(x => { x.off = false; x.hidden = {}; });
+      site.redraw();
+      say("First impressions is back.");
+      toast("First impressions is back on your sermons.");
+    }));
+    return out;
   }
   function mineRow(e) {
     const ul = el("ul", "rows"), li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
@@ -277,173 +323,78 @@ export function impressions(site) {
     return ul;
   }
 
-  // ---- on My sermons, and the page it opens ----
-  const startRow = () => goldRow("Record first impressions", sub(null, "Nine questions on any text"), "#fi");
-
-  // Someone who types a text they've already recorded can open that one or start a new one.
-  const needsChoice = ref => {
-    const e = entryOf({ ref });
-    return begun(e) && (e.done || Date.now() - startOf(e) > 30 * 864e5) ? e : null;
-  };
-  function choose(e, ref, into) {
-    into.textContent = "";
-    const p = el("p", null, `You recorded ${e.ref} on ${longDate(startOf(e))}.`), row = el("div", "row");
-    const again = button("", "Start a new one", () => {
-      change(s => {
-        const key = keyOf({ ref }), old = s.entries[key];
-        if (!old) return;
-        old.mark = startOf(old).toString(36);
-        s.entries[keyOf(old)] = old;
-        delete s.entries[key];
-      });
-      on = null;
-      location.hash = addressOf({ ref });
-    }), open = button("main", "Open it", () => { location.hash = addressOf(e, e.done ? "page" : ""); });
-    row.append(open, again);
-    into.append(p, row);
-    open.focus();
-  }
-
-  function typedForm() {
-    const form = el("form", "fiany"), lab = el("label", "sec", "Any other text"), row = el("div", "fityped"), input = el("input"), err = el("p", "err"), choice = el("div", "fichoice");
-    lab.htmlFor = input.id = "fiTyped";
-    Object.assign(input, { type: "text", placeholder: "Romans 8:28-39", autocomplete: "off", maxLength: 60 });
-    input.setAttribute("autocorrect", "off"); input.spellcheck = false;
-    input.setAttribute("aria-describedby", err.id = "fiErr");
-    err.setAttribute("aria-live", "polite");
-    const go = el("button", "btn main", "Start");
-    go.type = "submit";
-    row.append(input, go);
-    form.append(lab, row, err, choice);
-    input.addEventListener("input", () => { err.textContent = ""; choice.textContent = ""; });
-    form.addEventListener("submit", async ev => {
-      ev.preventDefault();
-      const ref = input.value.replace(/\s+/g, " ").trim();
-      if (!/^(?:[1-3] ?)?[a-z]+\.?(?: [a-z]+){0,3} \d[\d:,–—\- ]*[a-d]?$/i.test(ref)) { err.textContent = "Type one text, such as Romans 8:28-39."; input.focus(); return; }
-      const known = await site.readingFor(plainRef(ref), plainRef).catch(() => null); // no need to ask for a text Pericopal already has
-      const before = !known && needsChoice(ref);
-      if (before) { choose(before, ref, choice); return; }
-      const to = known || { ref };
-      location.hash = addressOf(to, entryOf(to)?.done ? "page" : "");
-    });
-    return form;
-  }
-
-  // The lists are drawn again when a sign-in finishes loading. The box for typing a text stays as it
-  // is, so nobody loses what they were typing.
-  let picker = null; // { top, form, end }
-  async function start(token) {
-    const again = picker && !$("fiStart").hidden;
-    site.showOnly("fiStart", "navMine");
-    document.title = "Record first impressions · Pericopal";
-    const body = $("fiStartBody");
-    const draw = (services, sermons) => {
-      if (!picker) {
-        picker = { top: el("div"), form: typedForm(), end: el("div") };
-        body.textContent = "";
-        body.append(picker.top, picker.form, picker.end);
-      }
-      const { top, end } = picker;
-      top.textContent = end.textContent = "";
-      if (sermons.length) {
-        const ul = el("ul");
-        sermons.forEach(({ s, reading }) => {
-          const li = el("li"), a = el("a");
-          a.href = addressOf(reading || { ref: s.text });
-          if (!reading) a.addEventListener("click", ev => {
-            const e = needsChoice(s.text);
-            if (!e) return;
-            ev.preventDefault();
-            let into = li.querySelector(".fichoice");
-            if (!into) li.append(into = el("div", "fichoice"));
-            choose(e, s.text, into);
-          });
-          a.append(el("p", "site", `${site.fmtService(s.date)} · ${s.day}`), el("p", "title", s.text));
-          a.insertAdjacentHTML("beforeend", site.RIBBON);
-          li.append(a);
-          ul.append(li);
-        });
-        top.append(el("h3", "sec", "My sermons"), ul);
-      }
-      if (services.length) {
-        top.append(el("h3", "sec", "Upcoming"));
-        services.forEach(({ pack, readings }) => {
-          const card = el("div", "ficard"), refs = el("div", "refs");
-          card.append(el("p", "site", site.fmtService(pack.date)), el("p", "day", site.dayOf(pack.base)), refs);
-          readings.forEach(r => refs.append(link(r.ref, addressOf(r, entryOf(r)?.done ? "page" : ""))));
-          top.append(card);
-        });
-      }
-      const done = Object.values(store().entries).filter(begun).sort((a, b) => b.updated - a.updated);
-      if (done.length) {
-        const ul = el("ul", "rows");
-        done.forEach(e => {
-          const li = el("li", "res"), a = el("a"), main = el("span", "main");
-          a.href = addressOf(e, e.done ? "page" : "");
-          main.append(el("span", "title", e.ref), el("span", "src", `${whenOf(e)} · ${e.post ? "Posted on Leaflet" : e.done ? "Finished" : `${answered(e)} of 9 answered`}`));
-          a.append(main, svg(forward));
-          li.append(a);
-          ul.append(li);
-        });
-        end.append(el("h3", "sec", "Recorded"), ul);
-      }
-      const offer = el("label", "fioffer"), tick = el("input");
-      tick.type = "checkbox";
-      tick.checked = !store().off;
-      tick.addEventListener("change", () => change(s => { s.off = !tick.checked; if (tick.checked) s.hidden = {}; }));
-      offer.append(tick, el("span", null, "Offer this on every text's resources"));
-      end.append(offer);
-    };
-    if (!again) {
-      picker = null;
-      window.scrollTo(0, 0);
-      body.textContent = "";
-      body.append(el("p", "status", "Loading the readings…"));
-    }
-    const t = site.today();
-    let services = [], sermons = [];
-    try {
-      const packs = (await site.loadPacks()).filter(p => site.isAhead(p.date)).slice(0, 3);
-      services = await Promise.all(packs.map(async pack => ({ pack, readings: await site.readingsOf(pack.base) })));
-      sermons = (await Promise.all(site.mySermons().filter(s => s.text && s.date >= t).sort((a, b) => a.date.localeCompare(b.date))
-        .map(async s => ({ s, reading: (await site.readingsOf(s.base)).find(r => r.ref === s.text) }))))
-        .filter(({ s, reading }) => {
-          const e = entryOf(reading || { ref: s.text });
-          return !e?.done || (!reading && Date.parse(s.date) - startOf(e) > 120 * 864e5); // that was for an earlier year
-        });
-    } catch (e) { console.error(e); }
-    if (site.live(token)) draw(services, sermons);
-  }
-
   // ---- one text ----
   let on = null; // { key, target, entry, text, failed }
+  let parked = false; // waiting for the sign-in to load before opening one
+  let from = null; // the page they came from
+  addEventListener("hashchange", e => { const h = new URL(e.oldURL).hash; if (!ADDRESS.test(h)) from = h || "#"; });
+  const leave = to => { location.replace(to); };
+  function backTo(entry) {
+    if (from) return from;
+    const s = site.mySermons().find(x => { const e = ofSermon(x); return e && keyOf(e) === keyOf(entry); });
+    return s ? `#s/${s.rkey}` : entry.rkey ? `#c/${entry.rkey}` : "#mine";
+  }
   function save(patch) {
+    const fresh = !begun(on.entry);
     on.entry.created ||= on.entry.updated || Date.now();
     Object.assign(on.entry, patch, { updated: Date.now() });
     change(s => { s.entries[on.key] = on.entry; });
+    // With the first answer, this becomes the text they're preaching, unless they've picked one.
+    if (on.entry.rkey && ((fresh && begun(on.entry)) || patch.done)) site.claimText(on.entry.base, on.entry.ref).catch(e => {
+      console.error(e);
+      if (!e.told) toast("Your answers are safe here, but this text couldn't be added to My sermons.");
+    });
+  }
+  // Which text an address means, or null after sending them somewhere better.
+  async function targetOf(name) {
+    const me = site.me(), wait = site.accountState() === "wait";
+    const park = () => { parked = true; site.showOnly("fi", null); note("Loading…"); return null; };
+    if (name.startsWith("s/")) {
+      if (wait) return park();
+      const s = site.mySermons().find(x => x.rkey === name.slice(2));
+      if (!s?.text) { leave(s ? `#s/${s.rkey}` : "#mine"); return null; }
+      const e = ofSermon(s);
+      if (e) return e;
+      const r = (await site.readingsOf(s.base)).find(x => plainRef(x.ref) === plainRef(s.text));
+      return r ? { rkey: r.rkey, ref: r.ref, base: s.base } : { ref: s.text, mark: stamp(s.date), base: s.base };
+    }
+    if (name.startsWith("t/")) {
+      const [text, mark] = name.slice(2).split("~"), t = { ref: decodeURIComponent(text).replace(/\s+/g, " ").trim(), ...(mark ? { mark } : {}) };
+      if (on?.key === keyOf(t) || entryOf(t)) return { ...entryOf(t), ...t };
+      if (wait) return park();
+      const s = site.mySermons().find(x => x.text && stamp(x.date) === mark && plainRef(x.text) === plainRef(t.ref));
+      if (!s) { leave("#mine"); return null; }
+      return { ...t, base: s.base };
+    }
+    const saved = store().entries[`c:${name}`];
+    if (!saved && on?.key !== `c:${name}`) {
+      if (wait) return park();
+      if (!me) { leave(`#c/${name}`); return null; }
+      site.showOnly("fi", null);
+      note("Loading…");
+    }
+    const r = await site.readingById(name);
+    if (!r) { site.showOnly("fi", null); note("Couldn't load this text. Please try again in a moment."); return null; }
+    const s = site.sermonFor(r.base);
+    if (!saved && s?.text && plainRef(s.text) !== plainRef(r.ref)) { leave(`#c/${name}`); return null; }
+    return r;
   }
   async function show(address, token) {
     const m = address.match(ADDRESS);
     justHidden = null;
-    if (!m || !m[1]) return start(token);
+    parked = false;
+    if (!m || !m[1]) return leave("#mine");
     const page = m[4] || "";
     let target;
-    if (m[2].startsWith("t/")) {
-      try {
-        const [ref, mark] = m[2].slice(2).split("~");
-        target = { ref: decodeURIComponent(ref).replace(/\s+/g, " ").trim(), ...(mark ? { mark } : {}) };
-      } catch (e) { return start(token); }
-    } else {
-      if (on?.key !== `c:${m[2]}`) { site.showOnly("fi", null); note("Loading…"); }
-      try { target = await site.readingById(m[2]); } catch (e) { console.error(e); }
-      if (!site.live(token)) return;
-      if (!target) { site.showOnly("fi", null); note("Couldn't load this text. Please try again in a moment."); return; }
-    }
+    try { target = await targetOf(m[2]); }
+    catch (e) { console.error(e); if (site.live(token)) { site.showOnly("fi", null); note("Couldn't load this text. Please try again in a moment."); } return; }
+    if (!target || !site.live(token)) return;
+    if (m[2].startsWith("s/")) history.replaceState(null, "", addressOf(target, page));
     const key = keyOf(target);
     if (on?.key !== key) {
       const saved = store().entries[key];
       on = { key, target, text: null, failed: null,
-        entry: saved || { ref: target.ref, ...(target.rkey ? { rkey: target.rkey, base: target.base } : { typed: target.ref }), answers: {}, marks: [], heads: {}, extra: [], at: 0, done: false, post: null } };
+        entry: saved || { ref: target.ref, base: target.base, ...(target.rkey ? { rkey: target.rkey } : { typed: target.ref, mark: target.mark }), answers: {}, marks: [], heads: {}, extra: [], at: 0, done: false, post: null } };
     }
     site.showOnly("fi", null);
     document.title = `First impressions: ${on.entry.ref} · Pericopal`;
@@ -554,8 +505,7 @@ export function impressions(site) {
     if (entry.at >= 9) return drawReview();
     box.textContent = "";
     const bar = el("div", "fibar"), body = el("div", "fibody"), passage = el("div", "fitext"), sheet = el("div", "fisheet");
-    const back = entry.rkey ? `#c/${entry.rkey}` : "#fi";
-    bar.append(el("b", null, "First impressions"), link("Finish later", back));
+    bar.append(el("b", null, "First impressions"), link("Finish later", backTo(entry)));
     const h = el("h2", "firef", entry.ref);
     body.tabIndex = 0;
     body.setAttribute("aria-label", "The text");
@@ -618,7 +568,7 @@ export function impressions(site) {
     box.textContent = "";
     whenText(() => {});
     const bar = el("div", "fibar"), body = el("div", "fibody"), foot = el("div", "fifoot"), list = el("div", "filist");
-    bar.append(el("b", null, "First impressions"), link("Finish later", entry.rkey ? `#c/${entry.rkey}` : "#fi"));
+    bar.append(el("b", null, "First impressions"), link("Finish later", backTo(entry)));
     const h = el("h2", "firef", "Review");
     h.tabIndex = -1;
     body.append(h, el("p", "ficount", `${answered(entry)} of 9 answered`), list);
@@ -723,8 +673,8 @@ export function impressions(site) {
     body.append(add);
     body.append(button("quiet", "Delete these first impressions", () => site.sure("Delete these first impressions?",
       entry.post ? "Your answers come out of this browser. The post on Leaflet stays up." : "Your answers come out of this browser. This can't be undone.", "Delete", async () => {
+        const back = backTo(entry);
         change(s => { delete s.entries[on.key]; });
-        const back = entry.rkey ? `#c/${entry.rkey}` : "#fi";
         on = null;
         location.hash = back;
       })));
@@ -972,7 +922,7 @@ export function impressions(site) {
       draw();
       body.append(part);
     }
-    const back = link(`Back to ${entry.ref}`, entry.rkey ? `#c/${entry.rkey}` : "#fi");
+    const back = link(`Back to ${entry.ref}`, backTo(entry));
     back.className = "fiback";
     body.append(back);
     h.focus({ preventScroll: true });
@@ -993,7 +943,8 @@ export function impressions(site) {
   // Called when someone signs in or out.
   function account() {
     handle = site.me()?.handle || "";
+    if (parked && site.accountState() !== "wait" && ADDRESS.test(location.hash)) { parked = false; site.again(); }
     if (/\/page$/.test(location.hash) && on) signedIn?.();
   }
-  return { show, account, forReading, forSermon, startRow, recorded, STORE };
+  return { show, account, forReading, forSermon, next, rest, noteFor, STORE };
 }

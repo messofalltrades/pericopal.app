@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=9";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=10";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1410,7 +1410,7 @@ function hold(pack, rkey) {
 }
 
 function showOnly(id, nav) {
-  for (const x of ["home", "service", "detail", "mine", "fiStart", "fi"]) $(x).hidden = x !== id;
+  for (const x of ["home", "service", "detail", "mine", "fi"]) $(x).hidden = x !== id;
   document.documentElement.classList.toggle("fi-on", id === "fi");
   $("mineBack").hidden = true; // only one sermon's page shows it
   for (const n of ["navService", "navUpcoming", "navMine"]) {
@@ -1570,7 +1570,7 @@ async function showService(pack, rkey, keep) {
     $("addBtn").hidden = !r.open && held.tab === 0;
     $("addBtn").onclick = () => askAdd({ ...ctx, justMine: held.tab === 1 });
     body.textContent = "";
-    const first = impressions.forReading(r);
+    const first = impressions.forReading(r, base);
     if (held.tab === 1) { if (first.mine) body.append(first.mine); mineHere(body, s); return; }
     if (first.top) body.append(first.top);
     if (!loaded) { body.append(el("p", "status", failed ? "Couldn't load the resources. Please try again in a moment." : "Loading resources…")); return; }
@@ -1736,21 +1736,21 @@ function showMine() {
   renderOpen = () => {
     $("mineTitle").textContent = "My sermons";
     body.textContent = "";
-    body.append(impressions.startRow());
-    if (!me) return signedOutNote(body);
-    const all = mySermons(), t = today();
+    if (!me) { signedOutNote(body); if (accountState !== "wait") body.append(...impressions.rest([])); return; }
+    const all = mySermons(), t = today(), first = impressions.next(all);
+    if (first) body.append(first);
     if (!all.length) {
       body.append(el("p", "status", "No sermons yet."));
       const p = el("p");
       p.append(link("Choose a service", "#upcoming"), ", then save a resource or tap the ribbon beside your text.");
-      body.append(p);
+      body.append(p, ...impressions.rest(all));
       return;
     }
     const card = s => {
       const li = el("li"), a = el("a");
       a.href = `#s/${s.rkey}`;
       a.append(el("p", "title", s.label), el("p", "desc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)),
-        el("p", "meta", [savedCount(s) ? `${savedCount(s)} saved` : "", impressions.recorded(s) ? "First impressions recorded" : ""].filter(Boolean).join(" · ") || "Nothing saved yet"));
+        el("p", "meta", [savedCount(s) ? `${savedCount(s)} saved` : "", impressions.noteFor(s)].filter(Boolean).join(" · ") || "Nothing saved yet"));
       if (s.text) a.insertAdjacentHTML("beforeend", RIBBON);
       li.append(a);
       return li;
@@ -1759,6 +1759,7 @@ function showMine() {
     const past = all.filter(s => s.date < t).sort((a, b) => b.date.localeCompare(a.date));
     if (now.length) body.append(section("Current", now.map(card)));
     if (past.length) body.append(section("Past", past.map(card)));
+    body.append(...impressions.rest(all));
   };
   renderOpen();
   me?.cardsReady().then(() => { if (token === detailToken) renderOpen?.(); }, () => {});
@@ -1783,7 +1784,7 @@ async function showSermon(rkey) {
   }
   $("mineBack").hidden = false;
   const ctx = { sermon: find().uri, logos: null, recs: null };
-  let items = [], pack = null, ready = false, reading; // undefined until it's known whether the text is one of the service's readings
+  let items = [], pack = null, ready = false;
   const draw = () => {
     const s = find();
     if (!s) return;
@@ -1804,7 +1805,7 @@ async function showSermon(rkey) {
       });
     }));
     body.append(el("p", "cdesc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)), row);
-    const saved = items.filter(i => !i.sub), cards = [], first = impressions.forSermon(s, reading && reading.ref !== s.text ? undefined : reading);
+    const saved = items.filter(i => !i.sub), cards = [], first = impressions.forSermon(s);
     if (first) body.append(first);
     if (pack) {
       const li = el("li"), a = el("a");
@@ -1823,13 +1824,11 @@ async function showSermon(rkey) {
   async function load() {
     const s = find();
     if (!s) return;
-    reading = (await readingsOf(s.base)).find(x => x.ref === s.text) || null;
-    if (token !== detailToken) return;
-    keepFocus(draw);
     items = await sermonItems(s);
     if (token !== detailToken) return;
     ready = true;
     keepFocus(draw);
+    const reading = (await readingsOf(s.base)).find(x => x.ref === s.text);
     const logos = reading ? logosOf((await loadItems(reading.uri)).items) : null;
     if (token !== detailToken || logos === ctx.logos) return;
     ctx.logos = logos;
@@ -1851,14 +1850,18 @@ async function readingById(rkey) {
   return info ? { rkey, ref: info.ref, base: serviceBase(rec.value.name) } : null;
 }
 const impressions = startImpressions({
-  $, el, button, link, toast, icon, ICONS, RIBBON, sure, redraw, showOnly, askSignIn, shareLink, useSample,
-  today, isAhead, fmtService, dayOf, loadPacks, readingsOf, mySermons, listRecords, call, inLine, readingById,
+  $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
+  today, readingsOf, mySermons, listRecords, call, inLine, readingById,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
-  readingFor: async (ref, plain) => {
-    // Only services still ahead: the same reading comes back every three years, as a new one.
-    const rec = (await loadColls()).find(r => (serviceBase(r.value?.name) || "") >= today() && plain(readingInfo(r.value?.name, r.value?.description)?.ref || "") === ref);
-    return rec ? readingById(rkeyOf(rec.uri)) : null;
-  },
+  sermonFor,
+  // The text someone is recording first impressions on becomes their text for that service, starting
+  // the sermon if need be. A text they've already picked stays.
+  claimText: (base, ref) => inLine(async () => {
+    await me.cardsReady();
+    const s = sermonFor(base);
+    if (!s) await startSermon(base, ref, true);
+    else if (!s.text) await setText(s, ref);
+  }),
   passagesFor: async t => useSample ? [{ ref: t.ref, text: sampleRaw(t.ref) }]
     : t.rkey ? (await loadPassage(t, t.base)).passages
     : (await getJson(`${ESV_URL}/text?q=${encodeURIComponent(t.ref)}`, { signal: AbortSignal.timeout(15000) })).passages,
@@ -1886,7 +1889,7 @@ function route() {
 function refresh() {
   impressions.account();
   // Someone answering questions isn't interrupted; the posting page needs to know who's here.
-  if (ADDRESS.test(location.hash) && location.hash !== "#fi" && !location.hash.endsWith("/post")) return;
+  if (ADDRESS.test(location.hash) && !location.hash.endsWith("/post")) return;
   const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
   if (m) openCollection(m[1], true);
   else if (!location.hash && held) openCollection(held.rkey, true);

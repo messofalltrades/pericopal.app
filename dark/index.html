@@ -221,22 +221,11 @@
   .fihid { padding: 8px 0 4px; font-size: var(--small); border-bottom: 1px solid var(--line); }
   .fihid > div { display: flex; flex-wrap: wrap; gap: 0 18px; }
   .hid > .title { flex: 1 1 0; align-self: center; font-size: var(--small); }
-  #fiStart .sec { display: block; margin: 24px 0 10px; font-weight: 700; }
-  #fiStart ul.rows .res > a { gap: 8px; }
+  .fiothers .sec { display: block; margin: 24px 0 10px; font-weight: 700; }
+  .fiothers ul.rows .res > a { gap: 8px; }
   .res > a > .ic { margin-left: auto; }
-  .ficard { margin: 0 0 10px; padding: 12px 18px 6px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-  .ficard .day { margin: 0; font-weight: 700; }
-  .refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; font-size: var(--tiny); }
-  .refs a { display: flex; align-items: center; min-height: 44px; }
-  .fityped { display: flex; gap: 8px; }
-  .fichoice:not(:empty) { margin: 12px 0 0; font-size: var(--small); }
-  .fichoice p { margin: 0 0 10px; }
-  .fiany input { flex: 1 1 0; min-height: 48px; padding: 8px 12px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
-  .fiany input::placeholder, #fi textarea::placeholder { color: var(--muted); opacity: 1; }
-  .fiany .btn { padding: 9px 20px; }
-  .fiany .err { margin: 8px 0 0; }
-  .fioffer { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 28px; padding-top: 10px; font-size: var(--small); border-top: 1px solid var(--line); cursor: pointer; }
-  #fiStart input[type=checkbox], .fiplace input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--blue); }
+  #fi textarea::placeholder { color: var(--muted); opacity: 1; }
+  .fiplace input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--blue); }
 
   /* ---- first impressions: its own full screen ---- */
   .fi-on, .fi-on body { overflow: hidden; }
@@ -398,11 +387,6 @@
     <h2 class="ctitle" id="mineTitle">My sermons</h2>
     <div id="mineBody"></div>
   </main>
-  <main id="fiStart" hidden>
-    <a class="back" href="#mine">← My sermons</a>
-    <h2 class="ctitle">Record first impressions</h2>
-    <div id="fiStartBody"></div>
-  </main>
   <main id="fi" hidden></main>
   <p class="sr" id="live" aria-live="polite"></p>
   <p id="toast" role="status"></p>
@@ -463,6 +447,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=9"></script>
+<script type="module" src="/dark/app.js?v=10"></script>
 </body>
 </html>
