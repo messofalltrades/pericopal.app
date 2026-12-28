@@ -221,6 +221,7 @@ async function signedIn(s) {
     if (session !== s) return;
     console.error(e);
     accountState = "error";
+    toast("Your account didn't load. Open the menu and tap Try again.");
   }
   drawAccount();
   refresh();
@@ -255,7 +256,7 @@ async function signOut() {
 function askSignIn(why) {
   if (framed) { toast("Open this page in its own tab to sign in."); return; }
   if (accountState === "wait") { toast("Still signing you in. Try again in a moment."); return; }
-  if (accountState === "error") { toast("Your account didn't load. Tap Try again at the top."); return; }
+  if (accountState === "error") { toast("Your account didn't load. Open the menu and tap Try again."); return; }
   $("signInWhy").textContent = why || "Keep track of the sermons you're working on, and share what helped.";
   $("signInErr").textContent = "";
   $("signInDialog").showModal();
@@ -287,7 +288,7 @@ onSubmit("signInDialog", "signInGo", "Opening…", async () => {
   }
 });
 
-const HASH = /^#(c\/[a-z0-9]+|s\/[a-z0-9]+|mine|past)$/i;
+const HASH = /^#(c\/[a-z0-9]+|s\/[a-z0-9]+|mine|upcoming|past)$/i;
 function hashFrom(state) {
   try { const h = JSON.parse(state).hash; return HASH.test(h) ? h : ""; } catch (e) { return ""; }
 }
@@ -310,7 +311,7 @@ async function startSession() {
     oauth().then(c => c.init()).then(x => x?.session ? signedIn(x.session) : signedOut(), failed);
     return;
   }
-  $("list").firstElementChild.textContent = "Signing you in…";
+  serviceStatus("Signing you in…");
   const home = state => history.replaceState(null, "", location.pathname + hashFrom(state));
   try {
     const result = await (await oauth()).init();
@@ -542,11 +543,8 @@ function chooseText({ base, sermon, preferred }) {
       if (sermon && !current) $("otherText").value = sermon.ref;
       $("otherWrap").hidden = picked() !== "other";
     };
-    servicePack(base).then(async pack => {
-      const { items } = await loadItems(pack.rec.uri);
-      choices = items.filter(i => i.sub).map(i => ({ sub: i.sub, r: readingInfo(i.sub.name, i.sub.desc) })).filter(x => x.r)
-        .sort((a, b) => READING_ORDER.indexOf(a.r.code) - READING_ORDER.indexOf(b.r.code))
-        .map(x => ({ value: x.sub.rkey, ref: x.r.ref, text: x.r.ref.startsWith(x.r.label) ? x.r.ref : `${x.r.label}: ${x.r.ref}` }));
+    readingsOf(base).then(rs => {
+      choices = rs.map(x => ({ value: x.rkey, ref: x.ref, text: x.ref.startsWith(x.label) ? x.ref : `${x.label}: ${x.ref}` }));
     }).catch(e => console.error(e)).finally(() => { if (!done) draw(); });
 
     dialog.onclose = () => { done = true; dialog.onclose = null; dialog.commit = null; resolve(dialog.result || null); dialog.result = null; };
@@ -741,13 +739,13 @@ onSubmit("addDialog", "addGo", "Adding…", async () => {
   }
   const also = $("addAlso").checked && !$("addAlsoWrap").hidden, sermon = sermonFor(ctx.base);
   $("addDialog").close();
-  let note = "Added to the Community tab.";
+  let note = "Added. It's in the list with your name on it.";
   if (also && sermon && !savedLinks(sermon, url).length) {
     try { await addToCollection(sermon.rec, url, meta); note = "Added, and saved to your sermon."; }
     catch (e) { console.error(e); note = "Added, but it didn't save to your sermon."; }
   }
   toast(note);
-  ctx.tab.open = 1;
+  if (held) held.tab = 0;
   redraw();
 });
 
@@ -790,40 +788,61 @@ function sure(title, text, go, work) {
 }
 onSubmit("sureDialog", "sureGo", "One moment…", async () => { $("sureDialog").close(); await sureWork?.(); });
 
-// ---- home: Upcoming and Past services ----
-const list = $("list"), more = $("more"), moreBtn = $("moreBtn");
-let packsPromise = null, view = "upcoming", shown = 0, current = [];
+// ---- services ----
+let collsPromise = null, shown = 0, current = [], view = "upcoming";
 
 const today = () => new Intl.DateTimeFormat("en-CA",
   { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const fmtService = ymd => new Date(`${ymd}T12:00:00Z`).toLocaleDateString(undefined,
+const hourNow = () => Number(new Intl.DateTimeFormat("en-US",
+  { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+const noon = ymd => new Date(`${ymd}T12:00:00Z`);
+const isSunday = ymd => noon(ymd).getUTCDay() === 0;
+// A Sunday is still ahead until noon that day, and any other service until its day is over.
+const isAhead = ymd => ymd > today() || (ymd === today() && !(isSunday(ymd) && hourNow() >= 12));
+const fmtService = ymd => noon(ymd).toLocaleDateString(undefined,
   { timeZone: "UTC", weekday: "long", year: "numeric", month: "short", day: "numeric" });
+const fmtTab = ymd => noon(ymd).toLocaleDateString(undefined,
+  { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 
-// Every pack on the account, oldest service first; same-day services in build order.
-function loadPacks() {
-  if (!packsPromise) {
-    packsPromise = listRecords(KNOWN_PDS, DID, COLL).then(recs => recs
-      .map(rec => ({ rec, date: (rec.value?.name || "").match(PACK_PATTERN)?.[1] })).filter(p => p.date)
-      .sort((a, b) => a.date.localeCompare(b.date) || new Date(a.rec.value.createdAt) - new Date(b.rec.value.createdAt)));
-    packsPromise.catch(() => { packsPromise = null; });
+// Every collection on the account, read once per visit.
+function loadColls() {
+  if (!collsPromise) {
+    collsPromise = listRecords(KNOWN_PDS, DID, COLL).then(recs => {
+      for (const r of recs) recCache[r.uri] ||= Promise.resolve(r);
+      return recs;
+    });
+    collsPromise.catch(() => { collsPromise = null; });
   }
-  return packsPromise;
+  return collsPromise;
 }
+// The services, oldest first; same-day services in build order.
+const loadPacks = async () => (await loadColls())
+  .map(rec => ({ rec, date: (rec.value?.name || "").match(PACK_PATTERN)?.[1], base: serviceBase(rec.value?.name) }))
+  .filter(p => p.date)
+  .sort((a, b) => a.date.localeCompare(b.date) || new Date(a.rec.value.createdAt) - new Date(b.rec.value.createdAt));
 async function servicePack(base) {
-  const pack = (await loadPacks()).find(p => serviceBase(p.rec.value.name) === base);
+  const pack = (await loadPacks()).find(p => p.base === base);
   if (!pack) throw new Error(`No overview for ${base}`);
   return pack;
 }
+// A service's readings, in the order they're read. They share the service's date and day name.
+async function readingsOf(base) {
+  return (await loadColls()).filter(r => READING_NAME.test(r.value?.name || "") && serviceBase(r.value.name) === base)
+    .map(r => ({ uri: r.uri, rkey: rkeyOf(r.uri), open: r.value.accessType === "OPEN",
+      alt: / Alt /.test(r.value.name.slice(0, 7)), ...readingInfo(r.value.name, r.value.description) }))
+    .sort((a, b) => a.alt - b.alt || READING_ORDER.indexOf(a.code) - READING_ORDER.indexOf(b.code));
+}
 
+// ---- Upcoming, and the Archive of past services ----
+const list = $("list"), more = $("more");
 function renderPacks(items) {
-  for (const { rec, date } of items) {
-    const v = rec.value, li = el("li"), a = el("a");
+  for (const { rec, date, base } of items) {
+    const li = el("li"), a = el("a"), s = sermonFor(base);
     a.href = `#c/${rkeyOf(rec.uri)}`;
-    a.append(el("p", "title", v.name || "Untitled collection"));
-    const d = cleanDesc(v.description);
-    if (d) a.append(el("p", "desc", d));
-    const s = sermonFor(serviceBase(v.name));
-    a.append(el("p", "meta", fmtService(date) + (s ? ` · You're preaching ${s.ref}` : "")));
+    a.append(el("p", "site", fmtService(date)), el("p", "title", dayOf(base)));
+    const refs = cleanDesc(rec.value.description).match(/Readings: (.*?)\.?$/)?.[1];
+    if (refs) a.append(el("p", "desc", refs));
+    if (s) a.append(el("p", "meta", `You're preaching ${s.ref}`));
     li.append(a);
     list.append(li);
   }
@@ -833,17 +852,20 @@ function showMore() {
   shown += PAGE;
   more.hidden = shown >= current.length;
 }
-moreBtn.addEventListener("click", showMore);
+$("moreBtn").addEventListener("click", showMore);
 
-async function loadHome(which) {
+async function showList(which) {
+  detailToken++;
+  renderOpen = null;
   view = which;
   const past = which === "past";
-  $("listTitle").textContent = past ? "Past services" : "Upcoming";
-  $("homeBack").hidden = !past;
-  $("pastLink").hidden = past;
+  showOnly("home", past ? null : "navUpcoming");
+  document.title = `${past ? "Archive" : "Upcoming"} · Pericopal`;
+  window.scrollTo(0, 0);
+  $("listTitle").textContent = past ? "Archive" : "Upcoming";
   more.hidden = true;
   list.textContent = "";
-  list.append(el("li", "status", "Loading collections…"));
+  list.append(el("li", "status", "Loading services…"));
   try {
     const packs = await loadPacks();
     if (view !== which) return;
@@ -856,21 +878,20 @@ async function loadHome(which) {
     shown = 0;
     if (!current.length) {
       list.append(el("li", "status", past ? "No past services yet."
-        : "Nothing scheduled yet. The next packs are built on Tuesday."));
+        : "Nothing scheduled yet. The next services are built on Tuesday."));
       return;
     }
     showMore();
   } catch (err) {
     if (view !== which) return;
     list.textContent = "";
-    list.append(el("li", "status", "Couldn't load collections right now. Please try again in a moment."));
+    list.append(el("li", "status", "Couldn't load the services right now. Please try again in a moment."));
     console.error(err);
   }
 }
 
-// ---- one collection ----
+// ---- what's in a collection ----
 let detailToken = 0;
-let parent = null; // the overview a reading collection was opened from: { rkey, name }
 
 // Links in one of Pericopal's collections. What the signed-in person has added comes from
 // their own account, not the index, so it shows and disappears at once.
@@ -923,34 +944,20 @@ async function loadItems(collUri) {
     const mineLinks = it.adder === me?.did ? it.uris : [];
     const key = it.sub ? "sub:" + it.sub.rkey : urlKey(it.card.content.url);
     const g = byUrl.get(key);
-    if (!g) { byUrl.set(key, { ...it, mineLinks, savers: [it.adder], firstOtherAt: it.adder === DID ? null : it.addedAt }); continue; }
+    if (!g) { byUrl.set(key, { ...it, mineLinks, savers: [it.adder] }); continue; }
     g.mineLinks = [...g.mineLinks, ...mineLinks];
     if (!g.savers.includes(it.adder)) g.savers.push(it.adder);
-    if (it.adder !== DID && !g.firstOtherAt) g.firstOtherAt = it.addedAt;
     if (it.adder === DID && g.adder !== DID) Object.assign(g, { card: it.card, ref: it.ref, sub: it.sub, addedAt: it.addedAt, adder: DID });
   }
   return { items: [...byUrl.values()].sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt)), indexOk };
 }
 
-// The Logos link Pericopal gives each reading stands for the text itself.
-const isLogos = u => /(^|\.)(ref\.ly|logos\.com)$/.test(webUrl(u)?.hostname || "");
-function logosOf(items) {
-  const own = items.filter(it => !it.sub && it.savers.includes(DID) && isLogos(it.card.content.url));
-  return own.length ? own[own.length - 1].card.content.url : null; // the first one added
-}
-
-// Sites label themselves inconsistently (1517 vs 1517.org); use one name per source.
-const SOURCES = {
-  "1517.org": "1517", "mbird.com": "Mockingbird", "ref.ly": "Logos", "logos.com": "Logos",
-  "biblegateway.com": "Bible Gateway", "concordiatheology.org": "Concordia Theology"
-};
-function sourceLabel(host, siteName) {
-  if (host === "scholar.csl.edu") {
-    const series = (siteName || "").replace(/\s*Academic Year\s*/i, " ").trim();
-    return series ? `Concordia Seminary · ${series}` : "Concordia Seminary";
-  }
-  return SOURCES[host] || siteName || host;
-}
+// The Logos link Pericopal gives each reading stands for the text itself. A reading with an
+// alternate has two; the first one added is the main text.
+const hostOf = u => (webUrl(u)?.hostname || "").replace(/^www\./, "");
+const isLogos = u => /(^|\.)(ref\.ly|logos\.com)$/.test(hostOf(u));
+const logosLinks = items => items.filter(it => !it.sub && it.savers.includes(DID) && isLogos(it.card.content.url)).reverse();
+const logosOf = items => logosLinks(items)[0]?.card.content.url || null;
 
 // ---- read marks: { urlKey: when }, kept in this browser and shared with the regular site ----
 const STORE = "pericopal-read";
@@ -966,28 +973,7 @@ function setMark(key, on) {
 }
 const markKey = it => urlKey(it.card.content.url);
 
-const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M7.2 12.4l3.2 3.2 6.4-7"/></svg>';
 let renderOpen = null; // redraws the open page from what's already loaded
-
-function markButton(it, done, title) {
-  const av = mediaKind(it.card.content.url) === "av";
-  const b = el("button", "mark");
-  b.type = "button";
-  b.innerHTML = CHECK;
-  const on = av ? "Played" : "Read", off = av ? "Mark played" : "Mark read";
-  b.append(el("span", null, done ? on : off));
-  b.setAttribute("aria-label", `${done ? `${on}. Move back to the list` : off}: ${title}`);
-  b.addEventListener("click", () => {
-    const visible = () => [...document.querySelectorAll(".mark")].filter(x => !x.closest("[hidden]"));
-    const at = visible().indexOf(b);
-    setMark(markKey(it), !done);
-    renderOpen?.();
-    $("live").textContent = done ? "Moved back to the list" : "Moved to Done";
-    const all = visible();
-    all[Math.min(at, all.length - 1)]?.focus({ preventScroll: true });
-  });
-  return b;
-}
 
 function byline(node, dids) {
   dids.forEach((d, i) => {
@@ -998,70 +984,14 @@ function byline(node, dids) {
   });
 }
 
-function actButton(kind, it, on, text, title, work) {
-  const key = `${kind}:${urlKey(it.card.content.url)}`;
-  const b = button("", busy.has(key) ? "Saving…" : text, work);
-  b.dataset.key = key;
-  if (kind !== "del") b.setAttribute("aria-pressed", String(on));
-  if (busy.has(key)) b.setAttribute("aria-busy", "true");
-  b.setAttribute("aria-label", `${text}: ${title}`);
-  return b;
-}
-
-function linkCard(it, done, ctx) {
-  const c = it.card.content, m = c.metadata || {};
-  const li = el("li", done ? "item done" : "item"), a = el("a");
-  a.href = webUrl(c.url).href;
-  a.target = "_blank";
-  a.rel = "noopener";
-  const u = webUrl(c.url), host = u.hostname.replace(/^www\./, "");
-  // A Bible Gateway link for several passages is titled by its first one only;
-  // show every passage it opens instead.
-  let title = m.title || c.url;
-  const q = u.searchParams.get("search");
-  if (host === "biblegateway.com" && q && q.includes(";")) {
-    const version = u.searchParams.get("version");
-    title = "All the readings";
-    a.append(el("p", "site", `Bible Gateway${version ? " · " + version : ""}`), el("p", "title", title),
-      el("p", "desc", q.split(";").map(x => x.trim()).join("; ")));
-  } else {
-    a.append(el("p", "site", sourceLabel(host, m.siteName)), el("p", "title", title));
-    if (m.description) a.append(el("p", "desc clamp", m.description));
-  }
-  const verb = ctx.sermon ? "Saved" : it.again ? "Also saved" : "Added";
-  const meta = el("p", "meta", it.addedAt ? `${verb} ${fmtDate(it.addedAt)}` : verb);
-  const others = ctx.sermon ? [] : it.savers.filter(d => d !== DID);
-  if (others.length) {
-    meta.append(it.adder === DID && !it.again ? " · also saved by " : " · by ");
-    byline(meta, others);
-  }
-  a.append(meta);
-  li.append(a, markButton(it, done, title));
-
-  const row = el("div", "acts"), key = urlKey(c.url);
-  const canRecommend = ctx.logos && !isLogos(c.url) && host !== "biblegateway.com";
-  if (canRecommend) {
-    const who = [...(ctx.recs?.get(key) || [])].filter(d => d !== me?.did);
-    const mine = myRecs(c.url, ctx.logos).length > 0;
-    if (mine) who.unshift(me.did);
-    if (who.length) {
-      const p = el("p", "rec", "Recommended by ");
-      byline(p, who);
-      row.append(p);
-    }
-    if (ctx.base || ctx.sermon) row.append(saveButton());
-    row.append(actButton("rec", it, mine, mine ? "Recommended" : "Recommend", title, () => toggleRecommend(it, ctx)));
-  } else if (ctx.base || ctx.sermon) row.append(saveButton());
-  if (it.mineLinks?.length && ctx.canRemove) row.append(actButton("del", it, false, "Remove my link", title, () => removeAdded(it, ctx)));
-  if (row.childNodes.length) li.append(row);
-  return li;
-
-  function saveButton() {
-    const s = ctx.sermon ? mySermons().find(x => x.uri === ctx.sermon) : sermonFor(ctx.base);
-    const saved = !!s && savedLinks(s, c.url).length > 0;
-    return actButton("save", it, saved, saved ? "Saved to my sermon" : "Save to my sermon", title, () => toggleSave(it, ctx));
-  }
-}
+// ---- one resource, one row: where it's from, what it is, and + to save it ----
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+const ICONS = {
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  dots: icon('<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.2"/>'),
+  listen: icon('<path d="M4 17v-4a8 8 0 0 1 16 0v4M4 15.5a1.5 1.5 0 0 1 1.5-1.5H7v6H5.5A1.5 1.5 0 0 1 4 18.5zM20 15.5a1.5 1.5 0 0 0-1.5-1.5H17v6h1.5a1.5 1.5 0 0 0 1.5-1.5z"/>')
+};
 
 // Links point to web pages, not files, so sort by what each source's page holds.
 // (Same rules as the regular site; a new source needs a rule in both.)
@@ -1069,228 +999,484 @@ function mediaKind(url) {
   let u;
   try { u = new URL(url); } catch (e) { return "read"; }
   const host = u.hostname.replace(/^www\./, ""), path = u.pathname;
-  if (host === "scholar.csl.edu") return /^\/(cs\d{4}|lal[a-z]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
+  if (host === "scholar.csl.edu") return /^\/(cs\d{4}|lal[a-z0-9]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
   if (host === "1517.org") return /^\/(podcast-overview|podcasts?|videos?)\//.test(path) ? "av" : "read";
   if (host === "mbird.com") return /^\/podcasts?\//.test(path) ? "av" : "read";
   return "read";
 }
 
-// A list of links, split into Read and Watch / listen (each in its original order),
-// then the ones marked in this browser, latest first.
-function groupedLinks(items, ctx) {
-  const frag = document.createDocumentFragment();
-  const groups = [{ label: "Read", items: [] }, { label: "Watch / listen", items: [] }, { label: "Done", items: [], done: true }];
-  const m = marks();
-  for (const it of items)
-    groups[m[markKey(it)] ? 2 : mediaKind(it.card.content.url) === "av" ? 1 : 0].items.push(it);
-  groups[2].items.sort((a, b) => m[markKey(b)] - m[markKey(a)]);
-  for (const g of groups) {
-    if (!g.items.length) continue;
-    frag.append(el("h4", "kind", `${g.label} (${g.items.length})`));
-    const ul = el("ul");
-    g.items.forEach(it => ul.append(linkCard(it, !!g.done, ctx)));
+// Sites label themselves inconsistently (1517 vs 1517.org); use one short name per source.
+const SOURCES = {
+  "1517.org": "1517", "mbird.com": "Mockingbird", "ref.ly": "Logos", "logos.com": "Logos",
+  "biblegateway.com": "Bible Gateway", "concordiatheology.org": "Concordia Theology"
+};
+const SCHOLAR = [[/^\/cs\d{4}\//, "Chapel sermon"], [/^\/lks\//, "Kick-start"], [/^\/lal/, "Lectionary at Lunch"],
+  [/^\/hebrewll\//, "Hebrew Lab"], [/^\/greekll\//, "Greek Lab"]];
+function sourceName(url, siteName) {
+  const u = webUrl(url), host = hostOf(url);
+  if (host === "scholar.csl.edu") return SCHOLAR.find(([p]) => p.test(u.pathname))?.[1] || "Concordia Seminary";
+  return SOURCES[host] || siteName || host;
+}
+
+// What a row says. Many titles only repeat the reading, which is already at the top of a
+// service's page, so there the part that tells them apart comes first.
+function rowText(it, onService) {
+  const c = it.card.content, m = c.metadata || {}, u = webUrl(c.url), host = hostOf(c.url);
+  let title = (m.title || c.url).replace(/\s+[|–-]\s+(Concordia Theology|Mockingbird|1517)\s*$/i, "").trim();
+  let desc = (m.description || "").replace(/\s+/g, " ").trim(), x;
+  const q = u.searchParams.get("search");
+  if (host === "biblegateway.com" && q?.includes(";")) return { title: "All the readings", desc: q.split(";").map(s => s.trim()).join("; ") };
+  if (desc === title) desc = "";
+  if (host === "scholar.csl.edu") {
+    title = title.replace(/^\d{2,3}\.\s+|^\d{2}-\d{2}\s+/, "");
+    if ((x = desc.match(/^Chapel Sermon by (.+?) from (.+?) on \w+, (\w+ \d+, \d{4})/))) return { title: x[1], desc: `${x[2]} · ${x[3]}` };
+    if ((x = desc.match(/^By (.+?), Published on \d\d\/\d\d\/(\d\d)\b/))) return { title: x[1], desc: `${title} · ${(x[2] > 50 ? 1900 : 2000) + Number(x[2])}` };
+  }
+  if (onService && host === "1517.org" && (x = title.match(/^(?:Old Testament|First Reading|Psalm|Epistle|Gospel): .+? \((.+)\)$/))) title = x[1];
+  if (onService && host === "concordiatheology.org") title = title.split(/\s+[•·]\s+/).filter(p => !/\d:\d/.test(p)).join(" · ") || title;
+  return { title, desc };
+}
+
+function actButton(kind, it, on, text, title, work, picture) {
+  const key = `${kind}:${urlKey(it.card.content.url)}`;
+  const b = button(picture ? "icon" : "", null, work);
+  if (picture) b.innerHTML = picture; else b.textContent = busy.has(key) ? "Saving…" : text;
+  b.dataset.key = key;
+  if (kind === "save" || kind === "rec") b.setAttribute("aria-pressed", String(on));
+  if (busy.has(key)) b.setAttribute("aria-busy", "true");
+  b.setAttribute("aria-label", `${text}: ${title}`);
+  return b;
+}
+
+let moreFor = null; // the row whose extra buttons are open
+function linkRow(it, done, ctx) {
+  const c = it.card.content, m = c.metadata || {}, key = urlKey(c.url);
+  const { title, desc } = rowText(it, !ctx.sermon && !it.mixed);
+  const av = mediaKind(c.url) === "av";
+  const li = el("li", done ? "res done" : "res"), a = el("a");
+  a.href = webUrl(c.url).href;
+  a.target = "_blank";
+  a.rel = "noopener";
+  const src = el("span", "src"), main = el("span", "main");
+  if (av) { src.innerHTML = ICONS.listen; src.append(el("span", "sr", "Watch or listen: ")); }
+  src.append(sourceName(c.url, m.siteName));
+  main.append(el("span", "title", title));
+  if (desc) main.append(el("span", "desc", desc));
+
+  const others = ctx.sermon || it.mixed ? [] : it.savers.filter(d => d !== DID);
+  if (others.length) {
+    const p = el("span", "note", it.adder === DID ? "Also saved by " : "Added by ");
+    byline(p, others);
+    main.append(p);
+  }
+  const canRecommend = ctx.logos && !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
+  const mine = canRecommend && myRecs(c.url, ctx.logos).length > 0;
+  if (canRecommend) {
+    const who = [...(ctx.recs?.get(key) || [])].filter(d => d !== me?.did);
+    if (mine) who.unshift(me.did);
+    if (who.length) {
+      const p = el("span", "note", "Recommended by ");
+      byline(p, who);
+      main.append(p);
+    }
+  }
+  a.append(src, main);
+
+  const side = el("div", "side");
+  if (ctx.base || ctx.sermon) {
+    const s = ctx.sermon ? mySermons().find(x => x.uri === ctx.sermon) : sermonFor(ctx.base);
+    const saved = !!s && savedLinks(s, c.url).length > 0;
+    side.append(actButton("save", it, saved, saved ? "Saved to my sermon" : "Save to my sermon", title,
+      () => toggleSave(it, ctx), saved ? ICONS.check : ICONS.plus));
+  }
+  const open = moreFor === key;
+  const dots = actButton("more", it, open, "More", title, () => { moreFor = open ? null : key; redraw(`more:${key}`); }, ICONS.dots);
+  dots.setAttribute("aria-expanded", String(open));
+  side.append(dots);
+  li.append(a, side);
+
+  if (open) {
+    const row = el("div", "acts");
+    row.append(actButton("mark", it, done, done ? "Move back to the list" : av ? "Mark played" : "Mark read", title, () => {
+      const at = [...li.parentNode.children].indexOf(li);
+      moreFor = null;
+      setMark(markKey(it), !done);
+      renderOpen?.();
+      $("live").textContent = done ? "Moved back to the list" : "Moved to Done";
+      const rows = [...document.querySelectorAll(".res")].filter(x => !x.closest("[hidden]"));
+      rows[Math.min(at, rows.length - 1)]?.querySelector('[data-key^="more:"]')?.focus({ preventScroll: true });
+    }));
+    if (canRecommend) row.append(actButton("rec", it, mine, mine ? "Recommended" : "Recommend", title, () => toggleRecommend(it, ctx)));
+    if (it.mineLinks?.length && ctx.canRemove && !it.mixed) row.append(actButton("del", it, false, "Remove my link", title, () => removeAdded(it, ctx)));
+    li.append(row);
+  }
+  return li;
+}
+
+// Things to read, then things to hear or watch, then the ones marked done in this browser.
+function linkRows(items, ctx) {
+  const frag = document.createDocumentFragment(), m = marks();
+  const rank = it => mediaKind(it.card.content.url) !== "av" ? 0 : it.whole ? 1 : 2;
+  const todo = items.filter(it => !m[markKey(it)]).sort((a, b) => rank(a) - rank(b));
+  const done = items.filter(it => m[markKey(it)]).sort((a, b) => m[markKey(b)] - m[markKey(a)]);
+  for (const [group, isDone] of [[todo, false], [done, true]]) {
+    if (!group.length) continue;
+    if (isDone) frag.append(el("h3", "kind", `Done (${group.length})`));
+    const ul = el("ul", "rows");
+    group.forEach(it => ul.append(linkRow(it, isDone, ctx)));
     frag.append(ul);
   }
   return frag;
 }
 
-function collectionCard(sub, parentInfo) {
+function collectionCard(sub) {
   const li = el("li"), a = el("a");
   a.href = `#c/${sub.rkey}`;
-  a.addEventListener("click", () => { parent = parentInfo; });
   const r = readingInfo(sub.name, sub.desc);
   a.append(el("p", "site", r ? r.label : "Collection"), el("p", "title", r ? r.ref : sub.name || "Collection"),
-    el("p", "meta open", "Open this reading's collection →"));
+    el("p", "meta open", r ? "Open the text and its resources →" : "Open this collection →"));
   li.append(a);
   return li;
 }
-
-function section(title, hint, nodes) {
-  const frag = document.createDocumentFragment();
-  frag.append(el("h3", "sec", title));
-  if (hint) frag.append(el("p", "hint", hint));
-  if (nodes instanceof DocumentFragment) { frag.append(nodes); return frag; }
-  const ul = el("ul");
+function section(title, nodes) {
+  const frag = document.createDocumentFragment(), ul = el("ul");
   nodes.forEach(n => ul.append(n));
-  frag.append(ul);
+  frag.append(el("h3", "sec", title), ul);
   return frag;
 }
 
-function tabbed(links, community, indexOk, tab, ctx) {
-  const wrap = el("div"), bar = el("div", "tabs");
-  bar.setAttribute("role", "tablist");
-  const panes = [
-    { label: "Pericopal", items: links, empty: "No links from Pericopal in this collection yet." },
-    { label: indexOk ? `Community (${community.length})` : "Community", items: community, add: true,
-      empty: indexOk ? "No one else has added links to this collection yet."
-                     : "Community links can't be loaded right now. Please try again later." }
-  ];
-  const buttons = [], panels = [];
-  panes.forEach((p, i) => {
-    const b = el("button", null, p.label);
-    b.type = "button";
-    b.setAttribute("role", "tab");
-    const panel = el("div");
-    panel.setAttribute("role", "tabpanel");
-    if (p.add && ctx.open) {
-      const row = el("div", "row addrow");
-      row.append(button("", "Add a link", () => askAdd({ ...ctx, tab })));
-      panel.append(row);
-    }
-    panel.append(p.items.length ? groupedLinks(p.items, { ...ctx, canRemove: i === 1 }) : el("p", "status", p.empty));
-    b.addEventListener("click", () => select(i));
-    buttons.push(b); panels.push(panel);
-    bar.append(b); wrap.append(panel);
+// ---- the Bible text ----
+// Until the ESV is connected, this shows sample lines, one for each verse of the reading, in
+// the typeface and at roughly the length the real passage will have. When it is connected,
+// Crossway's terms ask for "(ESV)", the copyright notice and a link to esv.org with the text.
+const SAMPLE = [
+  "This is sample text, set in the typeface the passage will use, so you can judge its size and spacing on your own phone.",
+  "Each numbered line stands in for one verse of this reading, which makes the page about as long as it will really be.",
+  "The ESV will take the place of these lines once it is connected to the site.",
+  "Look at how far you scroll before the resources begin, and whether the numbers are easy to find without getting in the way."
+];
+// "61:10-62:3", "2:(1-14) 15-20" or "17:1-7, 15-16" -> the verse numbers, as near as a sample needs.
+function sampleVerses(ref) {
+  const out = [], run = (a, b) => { for (let n = a; n <= b && out.length < 40; n++) out.push(n); };
+  const rest = (ref.match(/\d:(.*)$/)?.[1] || "1-12").replace(/[()]/g, " ").replace(/(\d)[a-c]\b/g, "$1").replace(/–/g, "-");
+  for (const part of rest.split(/[,;\s]+/)) {
+    const x = part.match(/^(?:\d+:)?(\d+)(?:-(?:(\d+):)?(\d+))?$/);
+    if (!x) continue;
+    const from = Number(x[1]), to = Number(x[3] || x[1]);
+    if (x[2]) { run(from, from + 1); run(1, to); } else run(from, to);
+  }
+  return out.length ? out : [1, 2, 3, 4, 5, 6];
+}
+function samplePassage(ref) {
+  const frag = document.createDocumentFragment();
+  let p = null;
+  sampleVerses(ref).forEach((n, i) => {
+    if (i % 4 === 0) { p = el("p"); frag.append(p); }
+    p.append(el("sup", null, String(n)), SAMPLE[i % SAMPLE.length] + " ");
   });
-  function select(i) {
-    tab.open = i; // so marking or saving a link doesn't switch tabs
-    buttons.forEach((b, j) => b.setAttribute("aria-selected", String(i === j)));
-    panels.forEach((p, j) => { p.hidden = i !== j; });
-  }
-  wrap.prepend(bar);
-  select(tab.open);
-  return wrap;
+  return frag;
 }
 
-// The box above a service or a reading: what you're preaching, or a way to say so.
-function drawSermonBox(ctx, full) {
-  const at = $("sermonBox");
-  at.textContent = "";
-  if (!ctx?.base) return;
-  const box = el("section", "box");
-  const s = sermonFor(ctx.base);
-  if (!s) {
-    const start = async () => {
-      if (!me) return askSignIn("Sign in to keep track of the sermon you're working on.");
-      await chooseText({ base: ctx.base, preferred: ctx.rkey });
-      redraw();
-    };
-    const row = el("div", "row");
-    row.append(button("main", "I'm preaching this", start));
-    box.append(el("p", null, full ? "Preaching this service? Pick your text and save resources as you go."
-      : `Preaching on ${dayOf(ctx.base)}? Pick your text and save resources as you go.`), row);
-  } else {
-    box.append(el("p", "small", "You're preaching"), el("p", "big", s.ref));
-    const n = savedCount(s);
-    if (full && ctx.saved?.length) {
-      const ul = el("ul");
-      ctx.saved.forEach(it => {
-        const li = el("li");
-        li.append(link(it.card.content.metadata?.title || it.card.content.url, webUrl(it.card.content.url).href, true));
-        ul.append(li);
-      });
-      box.append(ul);
-    }
-    const row = el("div", "row");
-    row.append(link(n ? `Open my sermon (${n} saved)` : "Open my sermon", `#s/${s.rkey}`));
-    box.append(row);
-    if (!n) box.append(el("p", "small", "Nothing saved yet. Tap Save to my sermon on anything you want to keep."));
-  }
-  at.append(box);
+// ---- one service: the text, then its resources ----
+const SHORT = { OT: "OT", R1: "First", Ps: "Psalm", Ep: "Epistle", Go: "Gospel" };
+let held = null;       // the service on the first tab: { base, rkey, tab }
+let textHidden = false; // for this visit
+
+function hold(pack, rkey) {
+  held = { base: pack.base, rkey, tab: held?.base === pack.base ? held.tab : 0 };
+  $("navService").textContent = fmtTab(pack.date);
+  $("navService").href = `#c/${rkey || rkeyOf(pack.rec.uri)}`;
 }
 
-function showOnly(id) {
-  for (const x of ["home", "detail", "mine"]) $(x).hidden = x !== id;
-  const mine = id === "mine";
+function showOnly(id, nav) {
+  for (const x of ["home", "service", "detail", "mine"]) $(x).hidden = x !== id;
   $("mineBack").hidden = true; // only one sermon's page shows it
-  $("navMine").toggleAttribute("aria-current", mine);
-  $("navHome").toggleAttribute("aria-current", !mine);
+  for (const n of ["navService", "navUpcoming", "navMine"]) {
+    if (n === nav) $(n).setAttribute("aria-current", "page"); else $(n).removeAttribute("aria-current");
+  }
 }
 
-async function showDetail(rkey, keepPlace) {
+// The page with no address of its own opens on the next service the person has marked as
+// theirs, or on the coming Sunday.
+function showDefault() {
   const token = ++detailToken;
   renderOpen = null;
-  showOnly("detail");
-  const body = $("cbody"), back = $("back");
-  if (!keepPlace) {
+  showOnly("service", "navService");
+  serviceStatus("Loading…");
+  if (accountState !== "wait") { openDefault(token); return; }
+  // Their account says which service is theirs. If it's slow, don't keep them waiting.
+  setTimeout(() => { if (token === detailToken) openDefault(token); }, 5000);
+}
+async function openDefault(token) {
+  try {
+    const packs = await loadPacks();
+    if (token !== detailToken) return;
+    const ahead = packs.filter(p => isAhead(p.date));
+    const marked = ahead.find(p => sermonFor(p.base));
+    const pack = marked || ahead.find(p => isSunday(p.date)) || ahead[0] || packs[packs.length - 1];
+    if (!pack) { serviceStatus("Nothing here yet. The next services are built on Tuesday."); return; }
+    showService(pack);
+  } catch (e) {
+    if (token !== detailToken) return;
+    console.error(e);
+    serviceStatus("Couldn't load this right now. Please try again in a moment.");
+  }
+}
+function serviceStatus(text) {
+  $("serviceStatus").textContent = text;
+  $("serviceStatus").hidden = false;
+  $("serviceBody").hidden = true;
+}
+
+// An address can name a service, one of its readings, or a collection that is neither.
+async function openCollection(rkey, keep) {
+  const token = ++detailToken;
+  if (!keep) {
+    renderOpen = null;
+    showOnly("service", "navService");
+    serviceStatus("Loading…");
     window.scrollTo(0, 0);
-    if (parent && parent.rkey !== rkey) {
-      back.href = `#c/${parent.rkey}`;
-      back.textContent = `← ${parent.name || "Back"}`;
-    } else {
-      back.href = view === "past" ? "#past" : "#";
-      back.textContent = view === "past" ? "← Past services" : "← Upcoming";
+  }
+  try {
+    const packs = await loadPacks();
+    if (token !== detailToken) return;
+    const rec = (await loadColls()).find(r => rkeyOf(r.uri) === rkey);
+    const base = serviceBase(rec?.value?.name), pack = base && packs.find(p => p.base === base);
+    if (pack) showService(pack, READING_NAME.test(rec.value.name) ? rkey : null, keep);
+    else showDetail(rkey, keep);
+  } catch (e) {
+    if (token !== detailToken) return;
+    console.error(e);
+    serviceStatus("Couldn't load this right now. Please try again in a moment.");
+  }
+}
+
+async function showService(pack, rkey, keep) {
+  const token = ++detailToken;
+  renderOpen = null;
+  showOnly("service", "navService");
+  const { base } = pack, live = () => token === detailToken;
+  const readings = await readingsOf(base);
+  if (!live()) return;
+  if (!readings.length) { showDetail(rkeyOf(pack.rec.uri)); return; }
+  // The reading asked for, then the text they're preaching, then the Gospel.
+  const sermon = sermonFor(base);
+  let r = readings.find(x => x.rkey === rkey) || (sermon && readings.find(x => x.ref === sermon.ref)) ||
+    readings.find(x => x.code === "Go") || readings[0];
+  if (held?.base !== base) moreFor = null;
+  hold(pack, r.rkey);
+  let ctx, loaded, failed;
+
+  function top() {
+    document.title = `${r.ref} · Pericopal`;
+    const series = (pack.rec.value.description || "").match(/Series [ABC]\b/)?.[0];
+    $("serviceName").textContent = dayOf(base) + (series ? `, ${series}` : "");
+    const s = sermonFor(base), at = $("preach");
+    at.textContent = "";
+    if (s) at.append(link(`✓ Preaching ${s.ref}`, `#s/${s.rkey}`));
+    else {
+      const b = button("", "I'm preaching this", async () => {
+        if (!me) return askSignIn("Sign in to keep track of the sermon you're working on.");
+        await chooseText({ base, preferred: r.rkey });
+        redraw();
+      });
+      b.dataset.key = "preach";
+      at.append(b);
     }
+    const nav = $("readings");
+    nav.textContent = "";
+    for (const x of readings) {
+      const b = el("button", null, x.alt ? `${SHORT[x.code]} (alt)` : SHORT[x.code]);
+      b.type = "button";
+      b.dataset.key = `reading:${x.rkey}`;
+      b.setAttribute("aria-pressed", String(x === r));
+      b.setAttribute("aria-label", `${x.label}${x.alt ? ", alternate" : ""}: ${x.ref}`);
+      b.addEventListener("click", () => {
+        if (x === r) return;
+        r = x;
+        moreFor = null;
+        hold(pack, r.rkey);
+        // Changing the reading isn't a new page, so Back still leaves the service.
+        history.replaceState(null, "", `#c/${r.rkey}`);
+        start();
+        [...nav.children].find(y => y.dataset.key === `reading:${r.rkey}`)?.focus({ preventScroll: true });
+        $("live").textContent = r.ref;
+      });
+      nav.append(b);
+    }
+    $("ref").textContent = r.ref;
+    drawText();
+  }
+  function drawText() {
+    $("textToggle").textContent = textHidden ? "Show text" : "Hide text";
+    $("textToggle").setAttribute("aria-expanded", String(!textHidden));
+    $("text").hidden = textHidden;
+  }
+  $("textToggle").onclick = () => { textHidden = !textHidden; drawText(); };
+
+  function outside() {
+    const p = $("textLinks");
+    p.textContent = "";
+    const logos = loaded ? logosLinks(loaded.own) : [];
+    logos.forEach(it => {
+      const which = (it.card.content.metadata?.title || "").match(/^(.+?\d) \(/)?.[1];
+      p.append(link(logos.length > 1 && which ? `Logos: ${which}` : "Logos", webUrl(it.card.content.url).href, true));
+    });
+    p.append(link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(r.ref)}&version=ESV`, true));
+  }
+
+  async function load() {
+    const own = await loadItems(r.uri);
+    // What covers the whole service, such as the Kick-start, belongs with every reading.
+    const whole = await loadItems(pack.rec.uri).catch(e => { console.warn(e); return { items: [], indexOk: false }; });
+    const list = own.items.filter(it => !it.sub && !(it.savers.includes(DID) && isLogos(it.card.content.url)));
+    const have = new Set(list.map(markKey));
+    for (const it of whole.items)
+      if (!it.sub && hostOf(it.card.content.url) !== "biblegateway.com" && !have.has(markKey(it))) list.push({ ...it, whole: true });
+    return { own: own.items, list, indexOk: own.indexOk };
+  }
+  async function loadSaved(c) {
+    const s = sermonFor(base);
+    c.saved = s ? (await sermonItems(s)).filter(it => !it.sub).map(it => ({ ...it, mixed: true })) : [];
+  }
+
+  function resources() {
+    const tabs = $("tabs"), body = $("resources");
+    const count = loaded ? ` (${loaded.list.length})` : "", s = sermonFor(base);
+    tabs.textContent = "";
+    [`Resources${count}`, `My resources${s ? ` (${ctx.saved.length})` : ""}`].forEach((text, i) => {
+      const b = el("button", null, text);
+      b.type = "button";
+      b.dataset.key = `tab:${i}`;
+      b.setAttribute("aria-pressed", String(held.tab === i));
+      b.addEventListener("click", () => { held.tab = i; moreFor = null; keepFocus(resources); });
+      tabs.append(b);
+    });
+    body.textContent = "";
+    if (held.tab === 1) { mineHere(body, s); return; }
+    if (!loaded) { body.append(el("p", "status", failed ? "Couldn't load the resources. Please try again in a moment." : "Loading resources…")); return; }
+    body.append(loaded.list.length ? linkRows(loaded.list, ctx) : el("p", "status", "No resources for this reading yet."));
+    if (!loaded.indexOk) body.append(el("p", "status", "Links other people have added can't be loaded right now."));
+    if (r.open) {
+      const row = el("div", "row addrow");
+      const b = button("", "Add a link", () => askAdd(ctx));
+      b.dataset.key = "add";
+      row.append(b);
+      body.append(row);
+    }
+  }
+  function mineHere(body, s) {
+    if (!me) {
+      if (accountState === "wait") { body.append(el("p", "status", "Loading what you've saved…")); return; }
+      const row = el("div", "row addrow");
+      row.append(button("main", "Sign in", () => askSignIn("Sign in to keep the resources you're using for this sermon.")));
+      body.append(el("p", "say", "Sign in to keep the resources you're using for this sermon."), row);
+      return;
+    }
+    if (!ctx.saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here."));
+    else body.append(linkRows(ctx.saved, ctx));
+    if (s) {
+      const p = el("p", "say");
+      p.append(link("Open my sermon", `#s/${s.rkey}`));
+      body.append(p);
+    }
+  }
+  const draw = () => { top(); outside(); resources(); };
+
+  // Opens one reading: what's known at once, then its resources as they arrive.
+  async function start() {
+    const mineCtx = ctx = { base, rkey: r.rkey, uri: r.uri, title: r.ref, logos: null, recs: null, saved: ctx?.saved || [], canRemove: true,
+      keys: () => new Set((loaded?.own || []).map(markKey)) };
+    const still = () => live() && ctx === mineCtx;
+    loaded = null; failed = false;
+    $("passage").textContent = "";
+    $("passage").append(samplePassage(r.ref));
+    draw();
+    try {
+      const [got] = await Promise.all([load(), loadSaved(mineCtx).catch(e => console.warn(e))]);
+      if (!still()) return;
+      loaded = got;
+      ctx.logos = logosOf(got.own);
+      keepFocus(draw);
+      if (ctx.logos) loadRecs(ctx.logos).then(recs => {
+        mineCtx.recs = recs;
+        if (still() && recs.size) keepFocus(resources);
+      }).catch(e => console.warn("Recommendations can't be loaded right now", e));
+    } catch (e) {
+      if (!still()) return;
+      console.error(e);
+      failed = true;
+      keepFocus(resources);
+    }
+  }
+  // Draw now, then again once anything the person just changed has been read back in.
+  renderOpen = () => {
+    const c = ctx;
+    draw();
+    if (!loaded) return;
+    Promise.all([load(), loadSaved(c)]).then(([next]) => {
+      if (!live() || ctx !== c) return;
+      loaded = next;
+      keepFocus(draw);
+    }).catch(e => console.warn(e));
+  };
+  $("serviceStatus").hidden = true;
+  $("serviceBody").hidden = false;
+  if (!keep) window.scrollTo(0, 0);
+  start();
+  // Saved marks read from the person's cards, which can finish loading later.
+  me?.cardsReady().then(() => { if (live()) keepFocus(resources); }, () => {});
+}
+
+// Redrawing replaces the buttons, so put focus back on the one that had it.
+function keepFocus(draw) {
+  const key = document.activeElement?.dataset?.key;
+  draw();
+  if (key) [...document.querySelectorAll("[data-key]")].find(b => b.dataset.key === key && !b.closest("[hidden]"))?.focus({ preventScroll: true });
+}
+
+// A collection that isn't part of a service, such as a Bible study pack.
+async function showDetail(rkey, keep) {
+  const token = ++detailToken;
+  renderOpen = null;
+  showOnly("detail", null);
+  const body = $("cbody");
+  if (!keep) {
+    window.scrollTo(0, 0);
     $("ctitle").textContent = "Loading…";
     $("cdesc").hidden = true;
-    $("ccount").hidden = true;
-    $("sermonBox").textContent = "";
     body.textContent = "";
     body.append(el("p", "status", "Loading links…"));
   }
-
   const collUri = `at://${DID}/${COLL}/${rkey}`;
   try {
-    const coll = await getRecord(collUri);
-    const v = coll.value || {}, r = readingInfo(v.name, v.description);
-    const title = r ? `${r.label}: ${r.ref}` : (v.name || "Untitled collection");
-    const base = serviceBase(v.name), tab = keepPlace?.tab || { open: 0 };
-    let loaded = await loadItems(collUri);
+    const v = (await getRecord(collUri)).value || {};
+    let { items } = await loadItems(collUri);
     if (token !== detailToken) return;
+    const title = v.name || "Untitled collection";
     $("ctitle").textContent = title;
     document.title = `${title} · Pericopal`;
-    const desc = r ? r.day : cleanDesc(v.description);
-    if (desc) { $("cdesc").textContent = desc; $("cdesc").hidden = false; }
-    const logos = r || !base ? logosOf(loaded.items) : null;
-    const ctx = { base, logos, rkey: r ? rkey : null, uri: collUri, title: r ? r.ref : title, recs: null,
-      open: v.accessType === "OPEN", saved: [], keys: () => new Set(loaded.items.map(it => urlKey(it.card.content.url))) };
-    const meInfo = { rkey, name: title };
-
+    $("cdesc").textContent = cleanDesc(v.description);
+    $("cdesc").hidden = !$("cdesc").textContent;
+    const ctx = { uri: collUri, title, logos: logosOf(items), recs: null, canRemove: true, keys: () => new Set(items.map(markKey)) };
     const draw = () => {
-      const { items, indexOk } = loaded;
-      const links = items.filter(it => !it.sub && it.adder === DID);
-      // Community: links new to the collection, plus Pericopal's own links that others
-      // saved again, shown on the date someone first re-saved them.
-      const community = items.filter(it => !it.sub && it.savers.some(d => d !== DID))
-        .map(it => it.adder === DID ? { ...it, again: true, addedAt: it.firstOtherAt } : it)
-        .sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
-      const subs = items.filter(it => it.sub).sort((a, b) => {
-        const ra = readingInfo(a.sub.name, a.sub.desc), rb = readingInfo(b.sub.name, b.sub.desc);
-        return (ra ? READING_ORDER.indexOf(ra.code) : 9) - (rb ? READING_ORDER.indexOf(rb.code) : 9);
-      });
-      const m = marks(), done = links.filter(it => m[markKey(it)]).length;
-      const count = plural(links.length, "link");
-      $("ccount").hidden = !!subs.length;
-      $("ccount").textContent = done ? `${done} of ${count} done` : count;
-      drawSermonBox(ctx, !r);
+      const links = items.filter(it => !it.sub), subs = items.filter(it => it.sub);
       body.textContent = "";
-      if (!subs.length && (v.accessType !== "CLOSED" || community.length)) {
-        body.append(tabbed(links, community, indexOk, tab, ctx));
-      } else if (!links.length && !subs.length) {
-        body.append(el("p", "status", "No links in this collection yet."));
-      } else if (subs.length) {
-        const todo = links.filter(it => !m[markKey(it)]);
-        if (todo.length) body.append(section("For all the readings", null, groupedLinks(todo, ctx)));
-        body.append(section("One collection for each reading", "Sermons, podcasts and commentary on each text.",
-          subs.map(it => collectionCard(it.sub, meInfo))));
-        body.append(groupedLinks(links.filter(it => m[markKey(it)]), ctx));
-      } else body.append(groupedLinks(links, ctx));
+      body.append(links.length ? linkRows(links, ctx) : subs.length ? "" : el("p", "status", "No links in this collection yet."));
+      if (subs.length) body.append(section("Collections", subs.map(it => collectionCard(it.sub))));
+      if (v.accessType === "OPEN") {
+        const row = el("div", "row addrow");
+        row.append(button("", "Add a link", () => askAdd(ctx)));
+        body.append(row);
+      }
     };
-    // Draw now, then again once anything the person just changed has been read back in.
     renderOpen = () => {
       draw();
-      Promise.all([loadItems(collUri), refreshSaved()]).then(([next]) => {
-        const changed = JSON.stringify(shape(next)) !== JSON.stringify(shape(loaded));
-        loaded = next;
-        if (token === detailToken && (changed || refreshSaved.changed)) keepFocus(draw);
-      }).catch(e => console.warn(e));
+      loadItems(collUri).then(next => { if (token === detailToken) { items = next.items; keepFocus(draw); } }).catch(e => console.warn(e));
     };
-    renderOpen.tab = tab;
-    const shape = l => l.items.map(it => [urlKey(it.card.content.url), it.savers, it.mineLinks]);
-    async function refreshSaved() {
-      const s = r ? null : sermonFor(base), was = ctx.saved.map(it => it.card.content.url).join();
-      ctx.saved = s ? (await sermonItems(s)).filter(it => !it.sub) : [];
-      refreshSaved.changed = was !== ctx.saved.map(it => it.card.content.url).join();
-    }
-    await refreshSaved();
-    if (token !== detailToken) return;
     draw();
-    if (logos) loadRecs(logos).then(recs => {
-      ctx.recs = recs;
-      if (token === detailToken && recs.size) keepFocus(draw);
-    }).catch(e => console.warn("Recommendations can't be loaded right now", e));
-    // Saved marks read from the person's cards, which can finish loading later.
-    me?.cardsReady().then(() => { if (token === detailToken) keepFocus(draw); }, () => {});
+    if (ctx.logos) loadRecs(ctx.logos).then(recs => { ctx.recs = recs; if (token === detailToken && recs.size) keepFocus(draw); })
+      .catch(e => console.warn("Recommendations can't be loaded right now", e));
   } catch (err) {
     if (token !== detailToken) return;
     console.error(err);
@@ -1299,27 +1485,11 @@ async function showDetail(rkey, keepPlace) {
     body.append(el("p", "status", "Please try again in a moment."));
   }
 }
-// Redrawing replaces the buttons, so put focus back on the one that had it.
-function keepFocus(draw) {
-  const key = document.activeElement?.dataset?.key;
-  draw();
-  if (key) [...document.querySelectorAll("[data-key]")].find(b => b.dataset.key === key && !b.closest("[hidden]"))?.focus({ preventScroll: true });
-}
-
-function showHome(which) {
-  detailToken++;
-  renderOpen = null;
-  parent = null;
-  showOnly("home");
-  document.title = which === "past" ? "Past services · Pericopal" : "Pericopal: sign-in test";
-  window.scrollTo(0, 0);
-  loadHome(which);
-}
 
 // ---- my sermons ----
 function signedOutNote(body) {
   if (accountState === "wait") { body.append(el("p", "status", "Loading your sermons…")); return; }
-  if (accountState === "error") { body.append(el("p", "status", "Your account didn't load. Tap Try again at the top.")); return; }
+  if (accountState === "error") { body.append(el("p", "status", "Your account didn't load. Open the menu and tap Try again.")); return; }
   const box = el("section", "box"), row = el("div", "row");
   row.append(button("main", "Sign in", () => askSignIn("Sign in to keep track of the sermons you're working on.")));
   box.append(el("p", null, "Sign in to pick the text you're preaching and save the resources you're using, on any device."), row);
@@ -1328,8 +1498,7 @@ function signedOutNote(body) {
 
 function showMine() {
   const token = ++detailToken;
-  parent = null;
-  showOnly("mine");
+  showOnly("mine", "navMine");
   document.title = "My sermons · Pericopal";
   window.scrollTo(0, 0);
   const body = $("mineBody");
@@ -1341,7 +1510,7 @@ function showMine() {
     if (!all.length) {
       body.append(el("p", "status", "No sermons yet."));
       const p = el("p");
-      p.append(link("Choose a service", "#"), ", then tap I'm preaching this.");
+      p.append(link("Choose a service", "#upcoming"), ", then tap I'm preaching this.");
       body.append(p);
       return;
     }
@@ -1355,8 +1524,8 @@ function showMine() {
     };
     const now = all.filter(s => s.date >= t).sort((a, b) => a.date.localeCompare(b.date));
     const past = all.filter(s => s.date < t).sort((a, b) => b.date.localeCompare(a.date));
-    if (now.length) body.append(section("Current", null, now.map(card)));
-    if (past.length) body.append(section("Past", null, past.map(card)));
+    if (now.length) body.append(section("Current", now.map(card)));
+    if (past.length) body.append(section("Past", past.map(card)));
   };
   renderOpen();
   me?.cardsReady().then(() => { if (token === detailToken) renderOpen?.(); }, () => {});
@@ -1365,7 +1534,8 @@ function showMine() {
 async function showSermon(rkey) {
   const token = ++detailToken;
   renderOpen = null;
-  showOnly("mine");
+  moreFor = null;
+  showOnly("mine", "navMine");
   window.scrollTo(0, 0);
   const body = $("mineBody");
   body.textContent = "";
@@ -1399,17 +1569,17 @@ async function showSermon(rkey) {
       })));
     body.append(el("p", "cdesc", `${s.day} · ${fmtService(s.date)}`), row);
     const subs = items.filter(i => i.sub), saved = items.filter(i => !i.sub);
-    const cards = subs.map(i => collectionCard(i.sub, null));
+    const cards = subs.map(i => collectionCard(i.sub));
     if (pack) {
       const li = el("li"), a = el("a");
       a.href = `#c/${rkeyOf(pack.rec.uri)}`;
-      a.append(el("p", "site", "Service"), el("p", "title", s.day), el("p", "meta open", "Open all the readings →"));
+      a.append(el("p", "site", "Service"), el("p", "title", s.day), el("p", "meta open", "Open the service →"));
       li.append(a);
       cards.push(li);
     }
-    if (saved.length) body.append(groupedLinks(saved, ctx));
-    else body.append(el("p", "status", "Nothing saved yet. Open a reading and tap Save to my sermon."));
-    if (cards.length) body.append(section("Find more", null, cards));
+    if (saved.length) body.append(linkRows(saved, ctx));
+    else body.append(el("p", "status", "Nothing saved yet. Open the service and tap + on anything you want to keep."));
+    if (cards.length) body.append(section("Find more", cards));
     const p = el("p", "small");
     p.append(link("See this collection on Semble", `https://semble.so/profile/${me.handle}/collections/${s.rkey}`, true));
     body.append(p);
@@ -1440,21 +1610,35 @@ async function showSermon(rkey) {
 function route() {
   const h = location.hash;
   let m;
-  if ((m = h.match(/^#c\/([a-z0-9]+)$/i))) { showDetail(m[1]); loadPacks().catch(() => {}); }
+  if ((m = h.match(/^#c\/([a-z0-9]+)$/i))) openCollection(m[1]);
   else if ((m = h.match(/^#s\/([a-z0-9]+)$/i))) showSermon(m[1]);
   else if (h === "#mine") showMine();
-  else showHome(h === "#past" ? "past" : "upcoming");
+  else if (h === "#upcoming" || h === "#past") showList(h.slice(1));
+  else showDefault();
 }
 // Someone signed in or out: redraw the page they're on, in place.
 function refresh() {
   const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
-  if (m) showDetail(m[1], { tab: renderOpen?.tab });
+  if (m) openCollection(m[1], true);
+  else if (!location.hash && held) openCollection(held.rkey, true);
   else route();
 }
+
+// ---- the menu ----
+const menu = $("menu"), menuBtn = $("menuBtn");
+function openMenu(on) {
+  menu.hidden = !on;
+  menuBtn.setAttribute("aria-expanded", String(on));
+}
+menuBtn.addEventListener("click", () => openMenu(menu.hidden));
+menu.addEventListener("click", e => { if (e.target.closest("a, button")) openMenu(false); });
+document.addEventListener("click", e => { if (!menu.hidden && !e.target.closest("#menu, #menuBtn")) openMenu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { openMenu(false); menuBtn.focus(); } });
 
 addEventListener("hashchange", () => {
   document.querySelectorAll("dialog[open]").forEach(d => d.close());
   $("toast").textContent = "";
+  openMenu(false);
   route();
 });
 addEventListener("storage", e => { if (e.key === STORE) renderOpen?.(); });

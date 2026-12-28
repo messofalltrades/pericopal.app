@@ -11,33 +11,26 @@
 <link rel="apple-touch-icon" href="../avatar.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #f3efe6; --card: #fbf9f4; --ink: #1f1d1a; --muted: #5c574e;
     --line: #ddd6c8; --blue: #2f4a8a; --gold: #c9a23a;
     --font: "Space Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --book: "Literata", "Iowan Old Style", Georgia, serif;
   }
   * { box-sizing: border-box; min-width: 0; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 16px/1.6 var(--font); letter-spacing: 0.01em; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 56px 20px 72px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 20px 72px; }
 
-  header { display: flex; align-items: center; gap: 20px; margin-bottom: 28px; }
-  header svg { display: block; width: 88px; height: 88px; flex: none; overflow: visible; }
-  h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.1; margin: 0; }
-  h1 em { color: var(--blue); }
+  header { position: relative; display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+  header .home-link svg { display: block; width: 48px; height: 48px; flex: none; overflow: visible; }
+  h1 { font-size: 24px; line-height: 1.1; margin: 0; flex: 1; }
   .home-link { color: inherit; text-decoration: none; display: block; }
   header > .home-link { flex: none; }
   h1 .home-link { display: inline; }
   .home-link:hover, .home-link:focus-visible { color: var(--blue); }
-  .tag { margin: 6px 0 0; color: var(--muted); font-style: italic; font-size: 17px; }
-
-  .intro { margin: 0 0 36px; padding: 18px 20px; background: var(--card);
-           border: 1px solid var(--line); border-left: 0; border-radius: 6px;
-           box-shadow: inset 4px 0 0 var(--gold); }
-  .intro p { margin: 0 0 10px; } .intro p:last-child { margin: 0; }
-
   h2 { font-size: 20px; margin: 0 0 14px; display: flex; justify-content: space-between;
        align-items: baseline; gap: 12px; flex-wrap: wrap; }
   h2 a { font-size: 14px; font-weight: 400; font-style: italic; }
@@ -62,53 +55,13 @@
   .back { display: inline-block; margin-bottom: 14px; font-size: 14px; }
   .ctitle { font-size: clamp(22px, 4.5vw, 28px); line-height: 1.2; margin: 0 0 8px; }
   .cdesc { margin: 0 0 10px; }
-  .cmeta { margin: 0 0 20px; font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
-  .site { margin: 0 0 2px; font-size: 12px; color: var(--muted); text-transform: none; }
-  .desc.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .by { color: var(--gold); font-style: normal; font-weight: 700; }
-  .sec { font-size: 15px; margin: 28px 0 4px; }
-  .sec + .hint { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+  .site { margin: 0 0 2px; font-size: 12px; color: var(--muted); }
+  .sec { font-size: 15px; margin: 28px 0 12px; }
   .open { color: var(--blue); font-style: normal; }
   .kind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
           color: var(--muted); margin: 22px 0 10px; }
-  .kind:first-child, .sec + .kind { margin-top: 4px; }
   [hidden] { display: none !important; }
 
-  .tabs { display: flex; gap: 6px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
-  .tabs button { font: inherit; font-size: 14px; padding: 10px 14px; min-height: 44px;
-                 background: transparent; color: var(--muted); border: 0;
-                 border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
-  .tabs button[aria-selected="true"] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
-  .tabs button:hover { color: var(--blue); }
-
-  /* A link with its "Mark read" button. */
-  .item { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
-          transition: border-color .15s, background .15s; }
-  .item > a, .item > a:hover, .item > a:focus-visible { flex: 1; background: transparent; border: 0; overflow-wrap: anywhere; }
-  .item :focus-visible { outline: 3px solid var(--blue); outline-offset: -4px; }
-  .mark { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center;
-          justify-content: center; gap: 6px; font: inherit; font-size: 11px; line-height: 1.3;
-          color: var(--muted); background: transparent; border: 0; border-left: 1px solid var(--line);
-          border-radius: 0 6px 6px 0; padding: 10px 6px; cursor: pointer; }
-  .mark svg { width: 26px; height: 26px; }
-  .mark circle { fill: none; stroke: currentColor; stroke-width: 1.8; }
-  .mark path { fill: none; stroke: transparent; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-  .done { background: transparent; }
-  .done .title { color: var(--muted); }
-  .done .desc { color: var(--muted); }
-  .done .mark circle { fill: var(--blue); stroke: var(--blue); }
-  .done .mark path { stroke: var(--card); }
-  /* Only for a real pointer: on touch screens the hover look sticks to whatever
-     card slides under the finger after one is marked. */
-  @media (hover: hover) and (pointer: fine) {
-    .item:hover { border-color: var(--blue); background: #fff; }
-    .done:hover { background: transparent; }
-    .mark:hover { color: var(--blue); }
-  }
-  @media (max-width: 480px) {
-    .item > a { padding: 14px; }
-    .mark { width: 78px; }
-  }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
@@ -117,35 +70,19 @@
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
   /* ---- additions for the sign-in test ---- */
-  .testbar { margin: 0 0 24px; font-size: 13px; color: var(--muted); }
-  .nav { display: flex; gap: 6px 18px; align-items: center; flex-wrap: wrap; margin: 0 0 28px;
-         padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
-  .nav a { display: inline-flex; align-items: center; min-height: 44px; }
-  .nav a[aria-current] { font-weight: 700; text-decoration: none; }
-  .who { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .testbar { flex: 1 1 100%; margin: 0; }
   .btn { font: inherit; font-size: 14px; line-height: 1.35; padding: 9px 14px; min-height: 44px; background: transparent;
          color: var(--blue); border: 1px solid var(--blue); border-radius: 6px; cursor: pointer; }
   .btn.main { background: var(--blue); color: var(--bg); }
   .btn.quiet { border-color: transparent; text-decoration: underline; padding: 9px 4px; }
   .btn:focus-visible, dialog :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-  .item { flex-wrap: wrap; }
-  .item > a { flex: 1 1 0; }
-  .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-          padding: 10px 14px; border-top: 1px solid var(--line); }
-  .acts .btn { font-size: 13px; }
   .btn[aria-pressed="true"] { background: var(--blue); color: var(--card); }
   .btn[aria-busy="true"] { opacity: .65; cursor: progress; }
-  .rec { flex: 1 1 100%; margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .box { margin: 0 0 24px; padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
          box-shadow: inset 4px 0 0 var(--gold); }
   .box p { margin: 0 0 10px; }
-  .box .big { font-weight: 700; font-size: 18px; margin: 0 0 6px; }
-  .box .small { font-size: 13px; color: var(--muted); }
-  .box ul { gap: 4px; margin: 0 0 12px; font-size: 14px; }
-  .box li a { display: inline; padding: 0; background: transparent; border: 0; color: var(--blue); text-decoration: underline; overflow-wrap: anywhere; }
-  .box li a:hover { background: transparent; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .addrow { margin: 0 0 16px; }
+  .addrow { margin: 16px 0; }
   dialog { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px;
            width: min(520px, calc(100vw - 32px)); padding: 22px; max-height: calc(100dvh - 32px); overflow: auto; }
   dialog::backdrop { background: rgba(31, 29, 26, .5); }
@@ -164,6 +101,79 @@
   #toast { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0 auto; max-width: 480px; padding: 12px 16px;
            background: var(--ink); color: var(--bg); border-radius: 8px; font-size: 14px; z-index: 5; }
   #toast:empty { display: none; }
+
+  /* ---- header, menu and pages ---- */
+  .btn svg, .res svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .btn.icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-color: transparent; }
+  .btn.icon svg { width: 24px; height: 24px; }
+  #menu { position: absolute; z-index: 4; top: 100%; right: 0; min-width: 240px; padding: 8px 0; font-size: 15px;
+          background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(31, 29, 26, .14); }
+  #menu > a { display: flex; align-items: center; min-height: 44px; padding: 0 18px; text-decoration: none; }
+  #menu > a:hover { background: var(--bg); }
+  .who { padding: 6px 18px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line);
+         display: flex; gap: 4px 14px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .nav { display: flex; gap: 22px; margin: 0 0 18px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .nav a { display: inline-flex; align-items: center; min-height: 46px; margin-bottom: -1px; white-space: nowrap;
+           color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+  .nav a:hover { color: var(--blue); }
+  .nav a[aria-current] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
+  .nav a:focus-visible, #menu a:focus-visible, .res a:focus-visible, #readings button:focus-visible, #tabs button:focus-visible
+    { outline: 3px solid var(--blue); outline-offset: -3px; }
+
+  /* ---- one service: the text, then its resources ---- */
+  .svc { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; margin: 0 0 12px; font-size: 13px; }
+  .svc p { margin: 0; font-weight: 700; }
+  .svc .btn { font-size: 13px; padding: 6px 10px; }
+  #preach a { display: inline-flex; align-items: center; min-height: 44px; }
+  #readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
+  #readings button { font: inherit; font-size: 14px; line-height: 1.25; min-height: 46px; padding: 4px 2px; color: var(--blue);
+                     background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  #readings button[aria-pressed="true"] { color: var(--card); background: var(--blue); border-color: var(--blue); font-weight: 700; }
+  .refrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 2px; }
+  .refrow h2 { margin: 0; font-size: 20px; display: block; }
+  .refrow .btn { font-size: 13px; flex: none; }
+  .sample { display: inline-block; margin: 0 0 10px; padding: 2px 8px; font-size: 12px; color: var(--muted);
+            border: 1px dashed var(--muted); border-radius: 4px; }
+  #passage { font: 19px/1.65 var(--book); letter-spacing: 0; max-width: 36em; }
+  #passage p { margin: 0 0 .8em; }
+  #passage sup { font-size: .62em; line-height: 0; margin-right: .3em; color: var(--blue); }
+  .elsewhere { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .elsewhere a { display: inline-block; padding: 8px 0; margin-left: 10px; }
+  #tabs { display: flex; gap: 4px; margin: 22px 0 6px; padding: 4px; background: #e6dfd0; border-radius: 8px; }
+  #tabs button { flex: 1 1 auto; font: inherit; font-size: 13px; line-height: 1.3; min-height: 44px; padding: 4px 6px; color: var(--ink);
+                 background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+  #tabs button[aria-pressed="true"] { background: var(--card); color: var(--blue); font-weight: 700; }
+  .say { font-size: 14px; }
+
+  ul.rows { gap: 0; }
+  .res { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .res > a, .res > a:hover, .res > a:focus-visible { flex: 1 1 0; display: grid; grid-template-columns: 84px 1fr; gap: 0 12px; align-content: center;
+           padding: 12px 6px 12px 0; background: transparent; border: 0; border-radius: 0; overflow-wrap: anywhere; }
+  .res .src { font-size: 12px; line-height: 1.45; color: var(--muted); padding-top: 2px; overflow-wrap: break-word; hyphens: auto; }
+  .res .src svg { display: block; width: 18px; height: 18px; margin-bottom: 2px; }
+  .res .main { display: block; font-size: 14px; line-height: 1.45; }
+  .res .main > span { display: block; }
+  .res .title { display: -webkit-box !important; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .res .desc { display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+               margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .res .note { margin-top: 4px; font-size: 12px; color: var(--ink); }
+  .res .by { color: var(--blue); font-weight: 700; }
+  .res .side { flex: none; display: flex; flex-direction: column; justify-content: center; padding: 4px 0; }
+  .res .btn.icon[aria-pressed="true"] { background: transparent; color: var(--blue); }
+  .res .btn.icon[aria-pressed="true"] svg { background: var(--blue); color: var(--card); border-radius: 50%; padding: 3px; }
+  .res .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px 96px; }
+  .res .acts .btn { font-size: 13px; padding: 6px 12px; }
+  .done .title, .done .desc { color: var(--muted); }
+  @media (hover: hover) and (pointer: fine) { .res:hover { background: var(--card); } .res .btn.icon:hover { background: #e6dfd0; } }
+  @media (min-width: 600px) {
+    .res .side { flex-direction: row; align-items: center; }
+    .res > a, .res > a:hover, .res > a:focus-visible { grid-template-columns: 150px 1fr; }
+    .res .src svg { display: inline-block; vertical-align: -4px; margin: 0 6px 0 0; }
+    .res .acts { padding-left: 162px; }
+  }
+  @media (max-width: 480px) {
+    .res .acts { padding-left: 0; }
+  }
 </style>
 </head>
 <body>
@@ -174,36 +184,47 @@
       <path d="M40 23.5 H55 A13.5 13.5 0 0 1 55 50.5 H40" fill="none" stroke="#2f4a8a" stroke-width="11"/>
       <polygon points="34.25,19.25 43.75,19.25 43.75,82 39,76.5 34.25,82" fill="#c9a23a" stroke="#2f4a8a" stroke-width="2.5"/>
     </svg></a>
-    <div>
-      <h1><a class="home-link" href="#">Pericopal</a></h1>
-      <p class="tag">Resource collections for sermon prep</p>
+    <h1><a class="home-link" href="#">Pericopal</a></h1>
+    <button type="button" class="btn icon" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div id="menu" hidden>
+      <div class="who" id="who"></div>
+      <a href="#past">Archive</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="/">Regular site</a>
     </div>
   </header>
-
-  <p class="testbar">This is a test copy with sign-in. The regular site is <a href="/">pericopal.app</a>.</p>
   <nav class="nav" aria-label="Pages">
-    <a href="#" id="navHome">Services</a>
+    <a href="#" id="navService">This Sunday</a>
+    <a href="#upcoming" id="navUpcoming">Upcoming</a>
     <a href="#mine" id="navMine">My sermons</a>
-    <div class="who" id="who"></div>
   </nav>
 
-  <main id="home">
-    <section>
-      <a class="back" id="homeBack" href="#" hidden>← Upcoming</a>
-      <h2 id="listTitle">Upcoming</h2>
-      <ul id="list"><li class="status">Loading collections…</li></ul>
-      <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
-      <div class="more" id="pastLink"><a href="#past">Past services →</a></div>
-    </section>
+  <main id="service">
+    <p class="status" id="serviceStatus">Loading…</p>
+    <div id="serviceBody" hidden>
+      <div class="svc"><p id="serviceName"></p><div id="preach"></div></div>
+      <div id="readings" role="group" aria-label="Readings"></div>
+      <div class="refrow"><h2 id="ref"></h2><button type="button" class="btn quiet" id="textToggle" aria-controls="text"></button></div>
+      <section id="text" aria-labelledby="ref">
+        <p class="sample">Sample text. The ESV will go here.</p>
+        <div id="passage"></div>
+        <p class="elsewhere">Read it on <span id="textLinks"></span></p>
+      </section>
+      <div id="tabs" role="group" aria-label="Which resources to show"></div>
+      <div id="resources"></div>
+    </div>
+  </main>
+
+  <main id="home" hidden>
+    <h2 id="listTitle">Upcoming</h2>
+    <ul id="list"></ul>
+    <div class="more" id="more" hidden><button type="button" id="moreBtn">Show more</button></div>
   </main>
 
   <main id="detail" hidden>
-    <a class="back" id="back" href="#">← Upcoming</a>
     <h2 class="ctitle" id="ctitle">Loading…</h2>
     <p class="cdesc" id="cdesc" hidden></p>
-    <p class="cmeta"><span id="ccount" hidden></span></p>
-    <div id="sermonBox"></div>
-    <div id="cbody"><p class="status">Loading links…</p></div>
+    <div id="cbody"></div>
   </main>
 
   <main id="mine" hidden>
@@ -215,6 +236,7 @@
   <p id="toast" role="status"></p>
 
   <footer>
+    <p class="testbar">This is a test copy. The regular site is <a href="/">pericopal.app</a>.</p>
     <a href="https://bsky.app/profile/pericopal.app">@pericopal.app on Bluesky</a>
     <a href="https://semble.so/profile/pericopal.app">Pericopal on Semble</a>
     <a href="privacy.html">Privacy</a>
@@ -270,6 +292,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>
