@@ -52,6 +52,11 @@ export const titleOf = e => (e.title || "").trim() || `First Impressions on ${e.
 // Whose words these are: what the person typed, or else their handle once they're signed in.
 let handle = "";
 const byOf = e => (e.by ?? (store().by || (handle ? `@${handle}` : ""))).trim();
+// The day they were written, which is when these were anyone's first impressions, and the service
+// they were for if they started from one. People come back to the same text years apart.
+const startOf = e => e.created || e.updated || Date.now();
+const longDate = ms => new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+const whenOf = e => longDate(startOf(e)) + (e.base ? ` · for ${e.base.slice(11)}` : "");
 export function outline(entry, text, esv) {
   const sections = [0, 1].map(g => ({
     head: (entry.heads?.[g] || "").trim() || HEADS[g],
@@ -61,7 +66,7 @@ export function outline(entry, text, esv) {
     const body = paras(x.body), head = (x.title || "").trim();
     if (body.length || head) sections.push({ head, items: [{ q: null, paras: body }] });
   }
-  return { title: titleOf(entry), by: byOf(entry), text: text || [], marks: new Set(entry.marks || []), esv, sections };
+  return { title: titleOf(entry), line: [byOf(entry) && `By ${byOf(entry)}`, whenOf(entry)].filter(Boolean).join(" · "), text: text || [], marks: new Set(entry.marks || []), esv, sections };
 }
 
 const SMALL = "⁰¹²³⁴⁵⁶⁷⁸⁹";
@@ -71,7 +76,7 @@ const html = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "
 export function toHtml(o) {
   const bit = b => (b.n ? `<sup>${b.n}</sup>&nbsp;` : "") + (o.marks.has(b.v) ? `<u>${html(b.text)}</u>` : html(b.text));
   const line = l => "&nbsp;".repeat(l.depth * 4) + l.bits.map(bit).join(" ");
-  let out = `<h1>${html(o.title)}</h1>${o.by ? `<p>By ${html(o.by)}</p>` : ""}`;
+  let out = `<h1>${html(o.title)}</h1><p>${html(o.line)}</p>`;
   for (const p of o.text) {
     if (o.text.length > 1) out += `<p><b>${html(p.ref)}</b></p>`;
     for (const b of p.blocks) out += `<p>${b.lines.map(line).join("<br>")}</p>`;
@@ -88,7 +93,7 @@ export function toText(o, md) {
   const mark = t => md ? `<u>${t}</u>` : `_${t}_`, h = (n, t) => md ? `${"#".repeat(n)} ${t}` : t;
   const bit = b => (b.n ? `${raised(b.n)} ` : "") + (o.marks.has(b.v) && b.text ? mark(b.text) : b.text);
   const quote = lines => md ? lines.map((l, i) => `> ${l}${i < lines.length - 1 ? "  " : ""}`).join("\n") : lines.join("\n");
-  const out = [h(1, o.title), ...(o.by ? [`By ${o.by}`] : [])];
+  const out = [h(1, o.title), o.line];
   for (const p of o.text) {
     if (o.text.length > 1) out.push(md ? `**${p.ref}**` : p.ref);
     const blocks = p.blocks.map(b => quote(b.lines.map(l => (md ? "&emsp;" : "    ").repeat(l.depth) + l.bits.map(bit).join(" "))));
@@ -164,10 +169,11 @@ function change(work) {
 const answered = e => QUESTIONS.filter((q, i) => (e?.answers?.[i] || "").trim()).length;
 const begun = e => !!e && (answered(e) > 0 || e.marks?.length > 0 || e.extra?.length > 0);
 // A typed text is filed under what the person typed, and shown the way Crossway writes it.
-const keyOf = t => t.rkey ? `c:${t.rkey}` : `t:${plainRef(t.typed || t.ref)}`;
+// When someone starts over on the same text, the earlier one gets a mark and is kept.
+const keyOf = t => t.rkey ? `c:${t.rkey}` : `t:${plainRef(t.typed || t.ref)}${t.mark ? `~${t.mark}` : ""}`;
 const plainRef = r => r.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").replace(/\s*([-:,])\s*/g, "$1").trim();
-const addressOf = (t, page) => `#fi/${t.rkey || `t/${encodeURIComponent(t.typed || t.ref)}`}${page ? `/${page}` : ""}`;
-export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|t\/[A-Za-z0-9%.,:()-]{1,150})(\/(page|post))?)?$/;
+const addressOf = (t, page) => `#fi/${t.rkey || `t/${encodeURIComponent(t.typed || t.ref)}${t.mark ? `~${t.mark}` : ""}`}${page ? `/${page}` : ""}`;
+export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|t\/[A-Za-z0-9%.,:()-]{1,150}(?:~[a-z0-9]{6,12})?)(\/(page|post))?)?$/;
 
 export function impressions(site) {
   const { $, el, button, link, toast, icon } = site;
@@ -252,6 +258,30 @@ export function impressions(site) {
   const startRow = () => goldRow("Record first impressions", sub(null, "Nine questions on any text"), "#fi");
   const recorded = (base, ref) => Object.values(store().entries).some(e => e.done && e.base === base && e.ref === ref);
 
+  // Someone who types a text they've already recorded can open that one or start a new one.
+  const needsChoice = ref => {
+    const e = entryOf({ ref });
+    return begun(e) && (e.done || Date.now() - startOf(e) > 30 * 864e5) ? e : null;
+  };
+  function choose(e, ref, into) {
+    into.textContent = "";
+    const p = el("p", null, `You recorded ${e.ref} on ${longDate(startOf(e))}.`), row = el("div", "row");
+    const again = button("", "Start a new one", () => {
+      change(s => {
+        const key = keyOf({ ref }), old = s.entries[key];
+        if (!old) return;
+        old.mark = startOf(old).toString(36);
+        s.entries[keyOf(old)] = old;
+        delete s.entries[key];
+      });
+      on = null;
+      location.hash = addressOf({ ref });
+    }), open = button("main", "Open it", () => { location.hash = addressOf(e, e.done ? "page" : ""); });
+    row.append(open, again);
+    into.append(p, row);
+    open.focus();
+  }
+
   async function start(token) {
     site.showOnly("fiStart", "navMine");
     document.title = "Record first impressions · Pericopal";
@@ -265,6 +295,14 @@ export function impressions(site) {
         sermons.forEach(({ s, reading }) => {
           const li = el("li"), a = el("a");
           a.href = addressOf(reading || { ref: s.text });
+          if (!reading) a.addEventListener("click", ev => {
+            const e = needsChoice(s.text);
+            if (!e) return;
+            ev.preventDefault();
+            let into = li.querySelector(".fichoice");
+            if (!into) li.append(into = el("div", "fichoice"));
+            choose(e, s.text, into);
+          });
           a.append(el("p", "site", `${site.fmtService(s.date)} · ${s.day}`), el("p", "title", s.text));
           a.insertAdjacentHTML("beforeend", site.RIBBON);
           li.append(a);
@@ -281,7 +319,7 @@ export function impressions(site) {
           body.append(card);
         });
       }
-      const form = el("form", "fiany"), lab = el("label", "sec", "Any other text"), row = el("div"), input = el("input"), err = el("p", "err");
+      const form = el("form", "fiany"), lab = el("label", "sec", "Any other text"), row = el("div", "fityped"), input = el("input"), err = el("p", "err"), choice = el("div", "fichoice");
       lab.htmlFor = input.id = "fiTyped";
       Object.assign(input, { type: "text", placeholder: "Romans 8:28-39", autocomplete: "off", maxLength: 60, value: typed });
       input.setAttribute("autocorrect", "off"); input.spellcheck = false;
@@ -290,13 +328,15 @@ export function impressions(site) {
       const go = el("button", "btn main", "Start");
       go.type = "submit";
       row.append(input, go);
-      form.append(lab, row, err);
-      input.addEventListener("input", () => { err.textContent = ""; });
+      form.append(lab, row, err, choice);
+      input.addEventListener("input", () => { err.textContent = ""; choice.textContent = ""; });
       form.addEventListener("submit", async ev => {
         ev.preventDefault();
         const ref = input.value.replace(/\s+/g, " ").trim();
         if (!/^(?:[1-3] ?)?[a-z]+\.?(?: [a-z]+){0,3} \d[\d:,–—\- ]*[a-d]?$/i.test(ref)) { err.textContent = "Type one text, such as Romans 8:28-39."; input.focus(); return; }
         const known = await site.readingFor(plainRef(ref), plainRef).catch(() => null); // no need to ask for a text Pericopal already has
+        const before = !known && needsChoice(ref);
+        if (before) { choose(before, ref, choice); return; }
         const to = known || { ref };
         location.hash = addressOf(to, entryOf(to)?.done ? "page" : "");
       });
@@ -307,7 +347,7 @@ export function impressions(site) {
         done.forEach(e => {
           const li = el("li", "res"), a = el("a"), main = el("span", "main");
           a.href = addressOf(e, e.done ? "page" : "");
-          main.append(el("span", "title", e.ref), el("span", "src", e.post ? "Posted on Leaflet" : e.done ? "Finished" : `${answered(e)} of 9 answered`));
+          main.append(el("span", "title", e.ref), el("span", "src", `${whenOf(e)} · ${e.post ? "Posted on Leaflet" : e.done ? "Finished" : `${answered(e)} of 9 answered`}`));
           a.append(main, svg(forward));
           li.append(a);
           ul.append(li);
@@ -330,7 +370,10 @@ export function impressions(site) {
       services = await Promise.all(packs.map(async pack => ({ pack, readings: await site.readingsOf(pack.base) })));
       sermons = (await Promise.all(site.mySermons().filter(s => s.text && s.date >= t).sort((a, b) => a.date.localeCompare(b.date))
         .map(async s => ({ s, reading: (await site.readingsOf(s.base)).find(r => r.ref === s.text) }))))
-        .filter(x => !entryOf(x.reading || { ref: x.s.text })?.done);
+        .filter(({ s, reading }) => {
+          const e = entryOf(reading || { ref: s.text });
+          return !e?.done || (!reading && Date.parse(s.date) - startOf(e) > 120 * 864e5); // that was for an earlier year
+        });
     } catch (e) { console.error(e); }
     if (site.live(token)) draw(services, sermons);
   }
@@ -338,6 +381,7 @@ export function impressions(site) {
   // ---- one text ----
   let on = null; // { key, target, entry, text, failed }
   function save(patch) {
+    on.entry.created ||= on.entry.updated || Date.now();
     Object.assign(on.entry, patch, { updated: Date.now() });
     change(s => { s.entries[on.key] = on.entry; });
   }
@@ -348,7 +392,10 @@ export function impressions(site) {
     const page = m[4] || "";
     let target;
     if (m[2].startsWith("t/")) {
-      try { target = { ref: decodeURIComponent(m[2].slice(2)).replace(/\s+/g, " ").trim() }; } catch (e) { return start(token); }
+      try {
+        const [ref, mark] = m[2].slice(2).split("~");
+        target = { ref: decodeURIComponent(ref).replace(/\s+/g, " ").trim(), ...(mark ? { mark } : {}) };
+      } catch (e) { return start(token); }
     } else {
       if (on?.key !== `c:${m[2]}`) { site.showOnly("fi", null); note("Loading…"); }
       try { target = await site.readingById(m[2]); } catch (e) { console.error(e); }
@@ -581,7 +628,7 @@ export function impressions(site) {
     // remembered for the next text. Leaflet shows the author itself, so a post leaves it out.
     const by = el("div", "fiby"), name = field("", "Your name", byOf(entry), "Add your name", v => { save({ by: v }); change(s => { s.by = v.trim(); }); }, true);
     by.append(el("span", null, "By"), name);
-    body.append(by);
+    body.append(by, el("p", "fiwhen", whenOf(entry)));
     signedIn = () => { if (entry.by === undefined && document.activeElement !== name) { name.value = byOf(entry); grow(name); } };
     if (site.useSample) body.append(sampleNote());
     // A long text folds to three lines here, so the person's own words are on the first screen.
@@ -664,10 +711,10 @@ export function impressions(site) {
         try {
           const blob = type === "md" ? new Blob([toText(o, true)], { type: "text/markdown" })
             : type === "txt" ? new Blob([toText(o)], { type: "text/plain" })
-            : await (await import("./export.js?v=2"))[type](o, CREDIT);
+            : await (await import("./export.js?v=3"))[type](o, CREDIT);
           const a = el("a"), url = URL.createObjectURL(blob);
           a.href = url;
-          a.download = `${o.title.replace(/[–—]/g, "-").replace(/:/g, ".").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "First Impressions"}.${type}`;
+          a.download = `${o.title.replace(/[–—]/g, "-").replace(/:/g, ".").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "First Impressions"} ${new Date(startOf(entry)).toLocaleDateString("en-CA")}.${type}`;
           document.body.append(a);
           a.click();
           a.remove();

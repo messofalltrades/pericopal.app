@@ -228,7 +228,9 @@
   .ficard .day { margin: 0; font-weight: 700; }
   .refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; font-size: var(--tiny); }
   .refs a { display: flex; align-items: center; min-height: 44px; }
-  .fiany > div { display: flex; gap: 8px; }
+  .fityped { display: flex; gap: 8px; }
+  .fichoice:not(:empty) { margin: 12px 0 0; font-size: var(--small); }
+  .fichoice p { margin: 0 0 10px; }
   .fiany input { flex: 1 1 0; min-height: 48px; padding: 8px 12px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
   .fiany input::placeholder, #fi textarea::placeholder { color: var(--muted); opacity: 1; }
   .fiany .btn { padding: 9px 20px; }
@@ -306,7 +308,8 @@
      gold edge, and the questions are small and quiet above them. */
   #fi .page .t3 { width: 100%; margin: 0 0 20px; padding: 12px 14px 12px 20px; background: var(--card); border: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--gold); }
   #fi .page h3 { margin: 0 0 6px; font-size: var(--small); font-weight: 400; line-height: 1.45; color: var(--muted); }
-  .fiby { display: flex; align-items: baseline; gap: 8px; margin: -4px 0 12px; font-size: var(--small); color: var(--muted); }
+  .fiby { display: flex; align-items: baseline; gap: 8px; margin: -4px 0 0; font-size: var(--small); color: var(--muted); }
+  .fiwhen { margin: 0 0 12px; font-size: var(--small); color: var(--muted); }
   #fi .page .fiby textarea { flex: 1; width: auto; margin: 0; padding: 4px 0; font-weight: 700; color: var(--blue); }
   #fi .page .fiby textarea::placeholder { font-weight: 400; text-decoration: underline dashed; text-underline-offset: 4px; }
   .page .fitext.folded { max-height: calc(3.6 * 1.65em); }
@@ -457,6 +460,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=3"></script>
+<script type="module" src="/dark/app.js?v=4"></script>
 </body>
 </html>

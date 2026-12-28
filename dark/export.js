@@ -30,7 +30,7 @@ export function docx(o, credit) {
   const run = (t, props) => t ? `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}<w:t xml:space="preserve">${xml(t)}</w:t></w:r>` : "";
   const p = (style, inner) => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}${inner}</w:p>`;
   const bit = b => (b.n ? run(`${b.n}\u00a0`, '<w:vertAlign w:val="superscript"/>') : "") + run(b.text, o.marks.has(b.v) ? '<w:u w:val="thick" w:color="C9A23A"/>' : "");
-  let body = p("Title", run(o.title)) + (o.by ? p("Subtitle", run(`By ${o.by}`)) : "");
+  let body = p("Title", run(o.title)) + p("Subtitle", run(o.line));
   for (const t of o.text) {
     if (o.text.length > 1) body += p("BibleText", run(t.ref, "<w:b/>"));
     for (const b of t.blocks) body += p("BibleText", b.lines.map((l, i) => (i ? "<w:r><w:br/></w:r>" : "") + run("\u2003".repeat(l.depth)) + l.bits.map(bit).join(run(" "))).join(""));
@@ -168,8 +168,8 @@ export async function pdf(o, credit) {
   }
   const mono = (text, size = 11, more) => [{ text, font: "mono", size, ...more }], bold = (text, size) => [{ text, font: "mono-bold", size }];
 
-  para(bold(o.title, 17), { lead: 22, after: o.by ? 3 : 12 });
-  if (o.by) para(mono(`By ${o.by}`, 11, { color: "#5c574e" }), { lead: 16, after: 12 });
+  para(bold(o.title, 17), { lead: 22, after: 3 });
+  para(mono(o.line, 11, { color: "#5c574e" }), { lead: 16, after: 12 });
   for (const t of o.text) {
     if (o.text.length > 1) para(bold(t.ref, 10), { lead: 15, after: 2, keep: 40 });
     for (const b of t.blocks) {
