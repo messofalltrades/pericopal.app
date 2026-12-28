@@ -203,23 +203,24 @@ export function impressions(site) {
   const sub = (lead, rest) => { const s = el("span"); if (lead) s.append(el("b", null, lead), " · "); s.append(rest); return s; };
   const focusOn = key => document.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
   function forReading(r) {
-    if (justHidden !== r.rkey) justHidden = null;
-    const s = store(), e = s.entries[`c:${r.rkey}`], out = { top: null, hidden: [], mine: null };
+    const id = r.rkey || keyOf(r);
+    if (justHidden !== id) justHidden = null;
+    const s = store(), e = entryOf(r), out = { top: null, hidden: [], mine: null };
     if (e?.done) { out.mine = mineRow(e); return out; }
     const quiet = (text, key, work) => { const b = button("quiet", text, work); b.dataset.key = key; return b; };
-    if (!s.off && !s.hidden[r.rkey]) {
+    if (!s.off && !s.hidden[id]) {
       const n = answered(e);
       out.top = goldRow(n ? "Finish first impressions" : "Record first impressions", sub("Pericopal", n ? `${n} of 9 done` : "9 questions"), addressOf(r), () => {
-        change(x => { x.hidden[r.rkey] = Date.now(); });
-        justHidden = r.rkey;
+        change(x => { x.hidden[id] = Date.now(); });
+        justHidden = id;
         site.redraw("fi:undo");
         say("First impressions is hidden for this text.");
       });
-    } else if (justHidden === r.rkey) {
+    } else if (justHidden === id) {
       const p = el("div", "fihid"), row = el("div");
       p.append(el("span", null, s.off ? "First impressions is hidden on every text. It's still on My sermons." : "First impressions is hidden for this text."), row);
       row.append(quiet("Undo", "fi:undo", () => {
-        change(x => { delete x.hidden[r.rkey]; x.off = false; });
+        change(x => { delete x.hidden[id]; x.off = false; });
         justHidden = null;
         site.redraw("fi:hide");
       }));
@@ -230,10 +231,10 @@ export function impressions(site) {
       }));
       out.top = p;
     }
-    if (!s.off && s.hidden[r.rkey]) {
+    if (!s.off && s.hidden[id]) {
       const li = el("li", "res hid"), t = el("span", "title", "Record first impressions"), side = el("div", "side");
       const b = button("", "Unhide", () => {
-        change(x => { delete x.hidden[r.rkey]; });
+        change(x => { delete x.hidden[id]; });
         justHidden = null;
         site.redraw("fi:hide");
       });
@@ -243,6 +244,27 @@ export function impressions(site) {
       out.hidden.push(li);
     }
     return out;
+  }
+  // The first impressions behind a sermon: the ones on its reading, or on the same text typed by hand
+  // within a few months of it, since people come back to a text years later.
+  const DAY = 864e5, SEASON = 120 * DAY;
+  function ofSermon(s) {
+    const ref = s.text && plainRef(s.text);
+    if (!ref) return null;
+    return Object.values(store().entries).filter(e => begun(e) && (e.base ? e.base.slice(0, 10) === s.date && plainRef(e.ref) === ref
+      : [e.ref, e.typed || ""].some(r => plainRef(r) === ref) && Math.abs(Date.parse(s.date) - startOf(e)) <= SEASON))
+      .sort((a, b) => Number(b.done) - Number(a.done) || b.updated - a.updated)[0] || null;
+  }
+  const recorded = s => !!ofSermon(s)?.done;
+  // The row on a sermon's own page. `reading` is undefined until it's known whether Pericopal has the text.
+  function forSermon(s, reading) {
+    const e = ofSermon(s);
+    if (e?.done) return mineRow(e);
+    if (e) return forReading(e).top;
+    if (!s.text || reading === undefined || s.date < site.today()) return null;
+    const t = reading || { ref: s.text };
+    if (entryOf(t)?.done) return goldRow("Record first impressions", sub("Pericopal", "9 questions"), "#fi"); // that was for an earlier year, and #fi asks which
+    return forReading(t).top;
   }
   function mineRow(e) {
     const ul = el("ul", "rows"), li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
@@ -257,7 +279,6 @@ export function impressions(site) {
 
   // ---- on My sermons, and the page it opens ----
   const startRow = () => goldRow("Record first impressions", sub(null, "Nine questions on any text"), "#fi");
-  const recorded = (base, ref) => Object.values(store().entries).some(e => e.done && e.base === base && e.ref === ref);
 
   // Someone who types a text they've already recorded can open that one or start a new one.
   const needsChoice = ref => {
@@ -974,5 +995,5 @@ export function impressions(site) {
     handle = site.me()?.handle || "";
     if (/\/page$/.test(location.hash) && on) signedIn?.();
   }
-  return { show, account, forReading, startRow, recorded, STORE };
+  return { show, account, forReading, forSermon, startRow, recorded, STORE };
 }

@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=8";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=9";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1750,7 +1750,7 @@ function showMine() {
       const li = el("li"), a = el("a");
       a.href = `#s/${s.rkey}`;
       a.append(el("p", "title", s.label), el("p", "desc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)),
-        el("p", "meta", (savedCount(s) ? `${savedCount(s)} saved` : "Nothing saved yet") + (impressions.recorded(s.base, s.text) ? " · First impressions recorded" : "")));
+        el("p", "meta", [savedCount(s) ? `${savedCount(s)} saved` : "", impressions.recorded(s) ? "First impressions recorded" : ""].filter(Boolean).join(" · ") || "Nothing saved yet"));
       if (s.text) a.insertAdjacentHTML("beforeend", RIBBON);
       li.append(a);
       return li;
@@ -1783,7 +1783,7 @@ async function showSermon(rkey) {
   }
   $("mineBack").hidden = false;
   const ctx = { sermon: find().uri, logos: null, recs: null };
-  let items = [], pack = null;
+  let items = [], pack = null, ready = false, reading; // undefined until it's known whether the text is one of the service's readings
   const draw = () => {
     const s = find();
     if (!s) return;
@@ -1804,7 +1804,8 @@ async function showSermon(rkey) {
       });
     }));
     body.append(el("p", "cdesc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)), row);
-    const saved = items.filter(i => !i.sub), cards = [];
+    const saved = items.filter(i => !i.sub), cards = [], first = impressions.forSermon(s, reading && reading.ref !== s.text ? undefined : reading);
+    if (first) body.append(first);
     if (pack) {
       const li = el("li"), a = el("a");
       a.href = `#c/${rkeyOf(pack.rec.uri)}`;
@@ -1813,7 +1814,7 @@ async function showSermon(rkey) {
       cards.push(li);
     }
     if (saved.length) body.append(linkRows(saved, ctx, true));
-    else body.append(el("p", "status", "Nothing saved yet. Open the service and tap + on anything you want to keep."));
+    else body.append(el("p", "status", ready ? "No resources saved yet. Open the service and tap + on anything you want to keep." : "Loading what you've saved…"));
     if (cards.length) body.append(section("Find more", cards));
     const p = el("p", "small");
     p.append(link("See this collection on Semble", `https://semble.so/profile/${me.handle}/collections/${s.rkey}`, true));
@@ -1822,10 +1823,13 @@ async function showSermon(rkey) {
   async function load() {
     const s = find();
     if (!s) return;
-    items = await sermonItems(s);
+    reading = (await readingsOf(s.base)).find(x => x.ref === s.text) || null;
     if (token !== detailToken) return;
     keepFocus(draw);
-    const reading = (await readingsOf(s.base)).find(x => x.ref === s.text);
+    items = await sermonItems(s);
+    if (token !== detailToken) return;
+    ready = true;
+    keepFocus(draw);
     const logos = reading ? logosOf((await loadItems(reading.uri)).items) : null;
     if (token !== detailToken || logos === ctx.logos) return;
     ctx.logos = logos;
@@ -1836,9 +1840,8 @@ async function showSermon(rkey) {
   renderOpen = () => { keepFocus(draw); };
   // A resource taken out stays listed until the page is left, so a slip can be undone.
   draw();
-  if (!items.length) body.querySelector(".status").textContent = "Loading what you've saved…";
   servicePack(find().base).then(p => { pack = p; if (token === detailToken) keepFocus(draw); }).catch(() => {});
-  load().catch(e => { console.error(e); toast("Some of this sermon couldn't load."); });
+  load().catch(e => { console.error(e); ready = true; if (token === detailToken) keepFocus(draw); toast("Some of this sermon couldn't load."); });
 }
 
 // ---- first impressions ----
