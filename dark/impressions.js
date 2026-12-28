@@ -663,7 +663,7 @@ export function impressions(site) {
       b.addEventListener("click", () => { entry.at = i; if (begun(entry)) save({ at: i }); drawAsk(); box.querySelector("textarea").focus(); });
       list.append(b);
     });
-    foot.append(button("main wide", "Finish and share", () => { save({ done: true, at: 9 }); go("page"); }));
+    foot.append(button("main wide", "Finish and export", () => { save({ done: true, at: 9 }); go("page"); }));
     box.append(bar, body, foot);
     h.focus({ preventScroll: true });
   }
