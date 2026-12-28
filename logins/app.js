@@ -1253,7 +1253,7 @@ function section(title, nodes) {
 // that holds the key and answers only for Pericopal's own readings. Nothing is stored: a passage
 // stays in memory while its service is open. Crossway's terms bar AI systems from reading the
 // text, so anyone checking this page with one should add ?sample to the address.
-const ESV_URL = ""; // the Worker's address, such as https://pericopal-esv.example.workers.dev
+const ESV_URL = "https://pericopal-esv.joelwerner10.workers.dev"; // the Worker in esv-worker/
 const useSample = !ESV_URL || new URLSearchParams(location.search).has("sample");
 let passages = { base: null, got: new Map() };
 function loadPassage(reading, base) {
