@@ -1,4 +1,4 @@
-// Pericopal with sign-in: a test copy of the site at /logins.
+// pericopal.app: the readings and resources for each service, with sign-in.
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
@@ -175,7 +175,7 @@ let clientPromise = null;
 function oauth() {
   if (!clientPromise) {
     clientPromise = import("./oauth.js").then(({ BrowserOAuthClient }) => BrowserOAuthClient.load({
-      clientId: "https://pericopal.app/logins/oauth-client-metadata.json",
+      clientId: "https://pericopal.app/oauth-client-metadata.json",
       handleResolver: HANDLE_RESOLVER,
       onSessionDeleted: sub => { if (me?.did === sub) signedOut("You've been signed out. Sign in again to keep saving."); }
     }));
