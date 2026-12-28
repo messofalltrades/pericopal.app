@@ -282,14 +282,47 @@ export function impressions(site) {
     open.focus();
   }
 
+  function typedForm() {
+    const form = el("form", "fiany"), lab = el("label", "sec", "Any other text"), row = el("div", "fityped"), input = el("input"), err = el("p", "err"), choice = el("div", "fichoice");
+    lab.htmlFor = input.id = "fiTyped";
+    Object.assign(input, { type: "text", placeholder: "Romans 8:28-39", autocomplete: "off", maxLength: 60 });
+    input.setAttribute("autocorrect", "off"); input.spellcheck = false;
+    input.setAttribute("aria-describedby", err.id = "fiErr");
+    err.setAttribute("aria-live", "polite");
+    const go = el("button", "btn main", "Start");
+    go.type = "submit";
+    row.append(input, go);
+    form.append(lab, row, err, choice);
+    input.addEventListener("input", () => { err.textContent = ""; choice.textContent = ""; });
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const ref = input.value.replace(/\s+/g, " ").trim();
+      if (!/^(?:[1-3] ?)?[a-z]+\.?(?: [a-z]+){0,3} \d[\d:,–—\- ]*[a-d]?$/i.test(ref)) { err.textContent = "Type one text, such as Romans 8:28-39."; input.focus(); return; }
+      const known = await site.readingFor(plainRef(ref), plainRef).catch(() => null); // no need to ask for a text Pericopal already has
+      const before = !known && needsChoice(ref);
+      if (before) { choose(before, ref, choice); return; }
+      const to = known || { ref };
+      location.hash = addressOf(to, entryOf(to)?.done ? "page" : "");
+    });
+    return form;
+  }
+
+  // The lists are drawn again when a sign-in finishes loading. The box for typing a text stays as it
+  // is, so nobody loses what they were typing.
+  let picker = null; // { top, form, end }
   async function start(token) {
+    const again = picker && !$("fiStart").hidden;
     site.showOnly("fiStart", "navMine");
     document.title = "Record first impressions · Pericopal";
-    window.scrollTo(0, 0);
     const body = $("fiStartBody");
     const draw = (services, sermons) => {
-      const typed = $("fiTyped")?.value || "";
-      body.textContent = "";
+      if (!picker) {
+        picker = { top: el("div"), form: typedForm(), end: el("div") };
+        body.textContent = "";
+        body.append(picker.top, picker.form, picker.end);
+      }
+      const { top, end } = picker;
+      top.textContent = end.textContent = "";
       if (sermons.length) {
         const ul = el("ul");
         sermons.forEach(({ s, reading }) => {
@@ -308,39 +341,17 @@ export function impressions(site) {
           li.append(a);
           ul.append(li);
         });
-        body.append(el("h3", "sec", "My sermons"), ul);
+        top.append(el("h3", "sec", "My sermons"), ul);
       }
       if (services.length) {
-        body.append(el("h3", "sec", "Upcoming"));
+        top.append(el("h3", "sec", "Upcoming"));
         services.forEach(({ pack, readings }) => {
           const card = el("div", "ficard"), refs = el("div", "refs");
           card.append(el("p", "site", site.fmtService(pack.date)), el("p", "day", site.dayOf(pack.base)), refs);
           readings.forEach(r => refs.append(link(r.ref, addressOf(r, entryOf(r)?.done ? "page" : ""))));
-          body.append(card);
+          top.append(card);
         });
       }
-      const form = el("form", "fiany"), lab = el("label", "sec", "Any other text"), row = el("div", "fityped"), input = el("input"), err = el("p", "err"), choice = el("div", "fichoice");
-      lab.htmlFor = input.id = "fiTyped";
-      Object.assign(input, { type: "text", placeholder: "Romans 8:28-39", autocomplete: "off", maxLength: 60, value: typed });
-      input.setAttribute("autocorrect", "off"); input.spellcheck = false;
-      input.setAttribute("aria-describedby", err.id = "fiErr");
-      err.setAttribute("aria-live", "polite");
-      const go = el("button", "btn main", "Start");
-      go.type = "submit";
-      row.append(input, go);
-      form.append(lab, row, err, choice);
-      input.addEventListener("input", () => { err.textContent = ""; choice.textContent = ""; });
-      form.addEventListener("submit", async ev => {
-        ev.preventDefault();
-        const ref = input.value.replace(/\s+/g, " ").trim();
-        if (!/^(?:[1-3] ?)?[a-z]+\.?(?: [a-z]+){0,3} \d[\d:,–—\- ]*[a-d]?$/i.test(ref)) { err.textContent = "Type one text, such as Romans 8:28-39."; input.focus(); return; }
-        const known = await site.readingFor(plainRef(ref), plainRef).catch(() => null); // no need to ask for a text Pericopal already has
-        const before = !known && needsChoice(ref);
-        if (before) { choose(before, ref, choice); return; }
-        const to = known || { ref };
-        location.hash = addressOf(to, entryOf(to)?.done ? "page" : "");
-      });
-      body.append(form);
       const done = Object.values(store().entries).filter(begun).sort((a, b) => b.updated - a.updated);
       if (done.length) {
         const ul = el("ul", "rows");
@@ -352,17 +363,21 @@ export function impressions(site) {
           li.append(a);
           ul.append(li);
         });
-        body.append(el("h3", "sec", "Recorded"), ul);
+        end.append(el("h3", "sec", "Recorded"), ul);
       }
       const offer = el("label", "fioffer"), tick = el("input");
       tick.type = "checkbox";
       tick.checked = !store().off;
       tick.addEventListener("change", () => change(s => { s.off = !tick.checked; if (tick.checked) s.hidden = {}; }));
       offer.append(tick, el("span", null, "Offer this on every text's resources"));
-      body.append(offer);
+      end.append(offer);
     };
-    body.textContent = "";
-    body.append(el("p", "status", "Loading the readings…"));
+    if (!again) {
+      picker = null;
+      window.scrollTo(0, 0);
+      body.textContent = "";
+      body.append(el("p", "status", "Loading the readings…"));
+    }
     const t = site.today();
     let services = [], sermons = [];
     try {
