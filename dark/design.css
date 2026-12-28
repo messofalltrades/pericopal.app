@@ -1,0 +1,53 @@
+/* The colors, fonts and text sizes pericopal.app uses. Nothing on the site uses any other.
+   They come from the Google Doc "Pericopal Design Choices": change that first, then this file.
+   Light and dark are two sets of the same jobs, so a page only names the job (--bg, --ink, --blue). */
+:root {
+  /* Five main colors, and navy */
+  --cream: #f3efe6;
+  --dark-blue: #2f4a8a;
+  --light-blue: #a8bcf2;
+  --dark-gold: #c9a23a;
+  --light-gold: #ecd48a;
+  --navy: #131a2c;
+
+  /* Two fonts. Literata is only for the Bible text. */
+  --font: "Space Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --book: "Literata", "Iowan Old Style", Georgia, serif;
+
+  /* Five text sizes, and one for the Bible text */
+  --tiny: 12px;
+  --small: 14px;
+  --body: 16px;
+  --heading: 20px;
+  --title: 28px;
+  --bible: 19px;
+
+  /* Light mode. --blue is for links, titles and solid buttons; words on it are --bg. */
+  --bg: var(--cream);
+  --ink: var(--navy);
+  --blue: var(--dark-blue);
+  --gold: var(--dark-gold);
+  --card: #fbf9f4;
+  --line: #ddd6c8;
+  --muted: #5c574e;
+  --red: #9b1c1c;       /* error messages only */
+  --rail: var(--line);  /* the strip behind the tabs */
+  --tab: var(--card);   /* the chosen tab on it */
+}
+:root, ::backdrop { --shade: rgb(19 26 44 / .6); } /* see-through navy, behind a box that opens */
+
+/* Dark mode, set by theme.js. Printed pages stay light. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: var(--navy);
+    --ink: var(--cream);
+    --blue: var(--light-blue);
+    --card: #1c2540;
+    --line: #34405f;
+    --muted: #a9adbb;
+    --red: #ff9c94;
+    --rail: var(--card);
+    --tab: var(--line);
+  }
+}
