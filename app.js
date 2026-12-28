@@ -160,7 +160,7 @@ async function backlinks(target, collection, path) {
 
 // ---- the hide list Joel keeps in community.json ----
 // If it can't be read, other people's additions stay hidden rather than showing unchecked.
-const hiddenPromise = getJson("community.json", { cache: "no-cache" }).then(j => ({
+const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cache: "no-cache" }).then(j => ({
   accounts: new Set(j.hiddenAccounts || []), links: new Set((j.hiddenLinks || []).map(urlKey))
 })).catch(e => { console.error("Couldn't read community.json", e); return null; });
 
