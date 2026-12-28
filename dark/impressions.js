@@ -176,12 +176,47 @@ const plainRef = r => r.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, 
 const addressOf = (t, page) => `#fi/${t.rkey || `t/${encodeURIComponent(t.typed || t.ref)}${t.mark ? `~${t.mark}` : ""}`}${page ? `/${page}` : ""}`;
 export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|s\/[A-Za-z0-9]{1,60}|t\/[A-Za-z0-9%.,:()-]{1,150}(?:~[a-z0-9]{6,12})?)(\/(page|post))?)?$/;
 
+// "Luke 2:40-52" as a book and runs of verses, so the same text can be found again when it's written a
+// little differently, or a few verses longer.
+export function versesOf(ref) {
+  const m = plainRef(ref).replace(/[().]/g, " ").replace(/\s+/g, " ").trim().match(/^((?:[1-3] ?)?[a-z][a-z ]*?) (\d.*)$/);
+  if (!m) return null;
+  const runs = [], whole = !m[2].includes(":"), at = (c, v) => c * 1000 + v;
+  let c = 0;
+  for (const part of m[2].split(/[,;\s]+/)) {
+    const x = part.match(/^(?:(\d+):)?(\d+)[a-d]?(?:-(?:(\d+):)?(\d+)[a-d]?)?$/);
+    if (!x) { if (/^[a-z]/.test(part) && part !== "or") break; else continue; }
+    const [a, b] = [Number(x[2]), Number(x[4] || x[2])];
+    if (whole) { runs.push([at(a, 0), at(b, 999)]); continue; }
+    if (x[1]) c = Number(x[1]);
+    const from = at(c, a);
+    if (x[3]) c = Number(x[3]);
+    runs.push([from, at(c, b)]);
+  }
+  return runs.length ? { book: m[1].replace(/ /g, "").replace(/^psalms$/, "psalm"), runs } : null;
+}
+export function sameText(a, b) {
+  const x = versesOf(a), y = versesOf(b);
+  if (!x || !y) return plainRef(a) === plainRef(b);
+  const near = x.book === y.book || (Math.min(x.book.length, y.book.length) > 2 && (x.book.startsWith(y.book) || y.book.startsWith(x.book)));
+  return near && x.runs.some(p => y.runs.some(q => p[0] <= q[1] && q[0] <= p[1]));
+}
+
 export function impressions(site) {
   const { $, el, button, link, toast, icon } = site;
   const say = text => { $("live").textContent = ""; requestAnimationFrame(() => { $("live").textContent = text; }); };
   const box = $("fi"), down = '<path d="M6 9.5l6 6 6-6"/>', forward = '<path d="M9.5 6l6 6-6 6"/>';
   const svg = d => { const s = el("span", "ic"); s.innerHTML = icon(d); return s; };
   const entryOf = t => store().entries[keyOf(t)];
+
+  // ---- who can see it ----
+  const LOCK = '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>', GLOBE = '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5z"/>';
+  function who(open, ...words) {
+    const s = el("span", open ? "fiwho pub" : "fiwho");
+    s.append(svg(open ? GLOBE : LOCK), " ");
+    s.append(...words);
+    return s;
+  }
 
   // ---- which sermon they belong to ----
   // First impressions go with a sermon: the text chosen for a service in My sermons. A sermon on one
@@ -196,7 +231,54 @@ export function impressions(site) {
       (e.base ? e.base.slice(0, 10) === s.date : Math.abs(Date.parse(s.date) - startOf(e)) <= season)) // no service on it: from before they were tied to sermons
       .sort((a, b) => Number(b.done) - Number(a.done) || b.updated - a.updated)[0] || null;
   }
-  const noteFor = s => { const e = ofSermon(s); return !e ? "" : e.done ? "First impressions recorded" : "First impressions started"; };
+  const noteFor = s => { const e = ofSermon(s); return !e ? "" : e.post ? "First impressions posted" : e.done ? "First impressions recorded" : "First impressions started"; };
+
+  // ---- earlier ones on the same text ----
+  // The ones in this browser, and the posts in the person's own account titled "First Impressions on
+  // (a text)", whether they wrote them here or in Leaflet.
+  let posts = null; // { did, list, ready }
+  function loadPosts() {
+    const me = site.me();
+    if (!me) return Promise.resolve();
+    if (posts?.did === me.did) return posts.ready;
+    const mine = posts = { did: me.did, list: [] };
+    return mine.ready = Promise.all([site.listRecords(me.pds, me.did, DOC, { fresh: true }), site.listRecords(me.pds, me.did, PUB, { fresh: true })]).then(([docs, pubs]) => {
+      const at = new Map(pubs.map(p => [p.uri, p.value || {}]));
+      mine.list = docs.flatMap(({ uri, value: v }) => {
+        const ref = (v?.title || "").match(/^\s*first impressions (?:on|of|for):? (.+)$/i)?.[1], pub = at.get(v?.site), base = pub?.url || (/^https:/.test(v?.site) ? v.site : null);
+        if (!ref || !versesOf(ref) || !base || !v.publishedAt) return [];
+        try {
+          const url = new URL(base.replace(/\/+$/, "") + (v.path || ""));
+          return url.protocol !== "https:" ? [] : [{ uri, ref: ref.trim(), when: Date.parse(v.publishedAt), url: url.href,
+            where: /(^|\.)leaflet\.pub$/.test(url.hostname) || (pub && byLeaflet(pub)) ? "Leaflet" : url.hostname }];
+        } catch (e) { return []; }
+      });
+    }).catch(e => { console.warn("Earlier posts can't be loaded right now", e); if (posts === mine) posts = null; });
+  }
+  // `own` is the one they're looking at, or the one behind the sermon.
+  function earlierOn(ref, own, before) {
+    const kept = Object.values(store().entries).filter(e => begun(e) && (!own || keyOf(e) !== keyOf(own)));
+    const uris = new Set([...kept, own].map(e => e?.post?.uri).filter(Boolean));
+    const list = [
+      ...kept.filter(e => sameText(e.ref, ref)).map(e => ({ when: startOf(e), ref: e.ref, base: e.base, href: addressOf(e, e.done ? "page" : ""), who: e.post ? who(true, "Public on Leaflet") : who(false, "Private") })),
+      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && sameText(p.ref, ref)).map(p => ({ ...p, href: p.url, away: true, who: who(true, `Public on ${p.where}`) }))
+    ].filter(x => x.when <= before).sort((a, b) => b.when - a.when);
+    if (!list.length) return null;
+    const box = el("section", "fiothers"), ul = el("ul", "rows");
+    list.forEach(x => {
+      const li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
+      a.href = x.href;
+      if (x.away) { a.target = "_blank"; a.rel = "noopener"; }
+      src.append(x.ref, x.base ? ` · for ${x.base.slice(11)}` : "", " · ", x.who);
+      main.append(el("span", "title", longDate(x.when)), src);
+      a.append(main, svg(forward));
+      li.append(a);
+      ul.append(li);
+    });
+    box.append(el("h3", "sec", "Your earlier first impressions"), ul);
+    return box;
+  }
+  const earlierFor = s => s.text ? earlierOn(s.text, ofSermon(s), Date.parse(s.date) + 864e5) : null;
 
   // ---- the rows that lead here ----
   let justHidden = null; // the text whose row was hidden a moment ago, so it can be undone
@@ -295,7 +377,9 @@ export function impressions(site) {
       others.forEach(e => {
         const li = el("li", "res"), a = el("a"), main = el("span", "main");
         a.href = addressOf(e, e.done ? "page" : "");
-        main.append(el("span", "title", e.ref), el("span", "src", `${whenOf(e)} · ${e.post ? "Posted on Leaflet" : e.done ? "Finished" : `${answered(e)} of 9 answered`}`));
+        const src = el("span", "src", `${whenOf(e)} · ${e.done ? "" : `${answered(e)} of 9 answered · `}`);
+        src.append(e.post ? who(true, "Public on Leaflet") : who(false, "Private"));
+        main.append(el("span", "title", e.ref), src);
         a.append(main, svg(forward));
         li.append(a);
         ul.append(li);
@@ -315,7 +399,7 @@ export function impressions(site) {
   function mineRow(e) {
     const ul = el("ul", "rows"), li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
     a.href = addressOf(e, "page");
-    src.append(el("b", null, "Pericopal"), e.post ? " · Posted on Leaflet" : " · Tap to read or edit");
+    src.append(e.post ? who(true, "Public on Leaflet") : who(false, "Private, only you can see this"));
     main.append(el("span", "title", "My First Impressions"), src);
     a.append(main, svg(forward));
     li.append(a);
@@ -615,7 +699,9 @@ export function impressions(site) {
     // remembered for the next text. Leaflet shows the author itself, so a post leaves it out.
     const by = el("div", "fiby"), name = field("", "Your name", byOf(entry), "Add your name", v => { save({ by: v }); change(s => { s.by = v.trim(); }); }, true);
     by.append(el("span", null, "By"), name);
-    body.append(by, el("p", "fiwhen", whenOf(entry)));
+    const seen = el("p", "fiseen");
+    seen.append(entry.post ? who(true, "Public. Anyone can read it on ", link("Leaflet", entry.post.url, true), ".") : who(false, "Private. Only you can see this."));
+    body.append(by, el("p", "fiwhen", whenOf(entry)), seen);
     signedIn = () => { if (entry.by === undefined && document.activeElement !== name) { name.value = byOf(entry); grow(name); } };
     if (site.useSample) body.append(sampleNote());
     // A long text folds to three lines here, so the person's own words are on the first screen.
@@ -670,7 +756,12 @@ export function impressions(site) {
     body.append(extras);
     entry.extra.forEach(x => drawExtra(x));
     const add = button("dash", "+ Add a section", () => { const x = { title: "", body: "" }; entry.extra.push(x); drawExtra(x, true); });
-    body.append(add);
+    // Below their own words, so an old answer never comes before a new first impression.
+    const old = el("div"), of = on;
+    const drawOld = () => { const x = on === of && earlierOn(entry.ref, entry, startOf(entry)); old.textContent = ""; if (x) old.append(x); };
+    body.append(add, old);
+    drawOld();
+    loadPosts().then(drawOld);
     body.append(button("quiet", "Delete these first impressions", () => site.sure("Delete these first impressions?",
       entry.post ? "Your answers come out of this browser. The post on Leaflet stays up." : "Your answers come out of this browser. This can't be undone.", "Delete", async () => {
         const back = backTo(entry);
@@ -851,6 +942,7 @@ export function impressions(site) {
             const out = await site.call("com.atproto.repo.createRecord", { repo: did(), collection: DOC, rkey, validate: false, record: value });
             const post = { uri: out.uri, cid: out.cid, site: place.uri, name: place.uri ? place.name : null, path, url: `${place.url}${path}`, at: value.publishedAt };
             change(s => { s.place = place.uri || "alone"; });
+        posts = null;
             Object.assign(of.entry, { post, updated: Date.now() });
             change(s => { s.entries[of.key] = of.entry; });
           });
@@ -894,6 +986,7 @@ export function impressions(site) {
         await site.inLine(async () => {
           await site.call("com.atproto.repo.deleteRecord", { repo: did(), collection: DOC, rkey: p.uri.split("/").pop() });
           of.entry.post = null;
+          posts = null;
           change(s => { s.entries[of.key] = of.entry; });
         });
         if (on === of) go("page");
@@ -946,5 +1039,5 @@ export function impressions(site) {
     if (parked && site.accountState() !== "wait" && ADDRESS.test(location.hash)) { parked = false; site.again(); }
     if (/\/page$/.test(location.hash) && on) signedIn?.();
   }
-  return { show, account, forReading, forSermon, next, rest, noteFor, STORE };
+  return { show, account, forReading, forSermon, earlierFor, loadPosts, next, rest, noteFor, STORE };
 }
