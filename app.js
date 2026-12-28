@@ -1046,7 +1046,8 @@ const isLogos = u => /(^|\.)(ref\.ly|logos\.com)$/.test(hostOf(u));
 const logosLinks = items => items.filter(it => !it.sub && it.savers.includes(DID) && isLogos(it.card.content.url)).reverse();
 const logosOf = items => logosLinks(items)[0]?.card.content.url || null;
 
-// ---- read marks: { urlKey: when }, kept in this browser and shared with the regular site ----
+// ---- hidden resources: { urlKey: when }, kept in this browser ----
+// The name is from when these were read and played marks. Keeping it means anything marked then is hidden now.
 const STORE = "pericopal-read";
 let memory = {};
 function marks() {
@@ -1079,6 +1080,7 @@ const RIBBON = '<svg class="ribbon" viewBox="0 0 22 26" aria-hidden="true"><path
 const ICONS = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  down: icon('<path d="M6 9.5l6 6 6-6"/>'),
   dots: icon('<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.2"/>'),
   share: icon('<path d="M12 15V3.5M8 7.5l4-4 4 4M8.5 10.5h-3v10h13v-10h-3"/>')
 };
@@ -1164,11 +1166,33 @@ async function shareLink(b, url, title) {
 }
 
 let moreFor = null; // the row whose extra buttons are open
-function linkRow(it, done, ctx) {
+let showHidden = null; // the page whose hidden resources are showing
+// A resource someone hid: its title, which still opens, and a button to bring it back.
+function hiddenRow(it) {
+  const c = it.card.content, { title } = rowText(it, !it.mixed), li = el("li", "res hid"), a = el("a"), main = el("span", "main");
+  a.href = webUrl(c.url).href;
+  a.target = "_blank";
+  a.rel = "noopener";
+  main.append(el("span", "title", title));
+  a.append(main);
+  const back = actButton("hide", it, true, "Unhide", title, () => {
+    const at = [...li.parentNode.children].indexOf(li);
+    setMark(markKey(it), false);
+    renderOpen?.();
+    $("live").textContent = "Back in the list";
+    const left = [...document.querySelectorAll(".res.hid .btn")];
+    if (!left.length) showHidden = null;
+    (left[Math.min(at, left.length - 1)] || document.querySelector(`[data-key="more:${CSS.escape(markKey(it))}"]`))?.focus({ preventScroll: true });
+  });
+  const side = el("div", "side");
+  side.append(back);
+  li.append(a, side);
+  return li;
+}
+function linkRow(it, ctx, canHide) {
   const c = it.card.content, m = c.metadata || {}, key = urlKey(c.url);
   const { title, desc } = rowText(it, !ctx.sermon && !it.mixed);
-  const av = mediaKind(c.url) === "av";
-  const li = el("li", done ? "res done" : "res"), a = el("a");
+  const li = el("li", "res"), a = el("a");
   a.href = webUrl(c.url).href;
   a.target = "_blank";
   a.rel = "noopener";
@@ -1208,14 +1232,14 @@ function linkRow(it, done, ctx) {
 
   if (open) {
     const row = el("div", "acts");
-    row.append(actButton("mark", it, done, `Mark as ${done ? "un" : ""}${av ? "played" : "read"}`, title, () => {
+    if (canHide) row.append(actButton("hide", it, false, "Hide", title, () => {
       const at = [...li.parentNode.children].indexOf(li);
       moreFor = null;
-      setMark(markKey(it), !done);
+      setMark(markKey(it), true);
       renderOpen?.();
-      $("live").textContent = `Marked as ${done ? "un" : ""}${av ? "played" : "read"}`;
-      const rows = [...document.querySelectorAll(".res")].filter(x => !x.closest("[hidden]"));
-      rows[Math.min(at, rows.length - 1)]?.querySelector('[data-key^="more:"]')?.focus({ preventScroll: true });
+      $("live").textContent = "Hidden. It's at the bottom of the list.";
+      const rows = [...document.querySelectorAll('.res:not(.hid) [data-key^="more:"]')].filter(x => !x.closest("[hidden]"));
+      (rows[Math.min(at, rows.length - 1)] || document.querySelector(".hidbtn"))?.focus({ preventScroll: true });
     }));
     if (canRecommend) row.append(actButton("rec", it, mine, mine ? "Recommended" : "Recommend", title, () => toggleRecommend(it, ctx)));
     if (it.mineLinks?.length && ctx.canRemove && !it.mixed) row.append(actButton("del", it, false, "Remove my link", title, () => removeAdded(it, ctx)));
@@ -1238,19 +1262,29 @@ function popularOrder(items, ctx) {
   return new Map(sorted.map((it, i) => [markKey(it), i]));
 }
 
-// The ones marked done in this browser go to the bottom.
-function linkRows(items, ctx) {
-  const frag = document.createDocumentFragment(), m = marks();
+// The ones hidden in this browser fold up at the bottom. What someone saved can't be hidden: the
+// check mark takes it off the list instead.
+function linkRows(items, ctx, saved) {
+  const frag = document.createDocumentFragment(), m = saved ? {} : marks();
   const place = it => ctx.order?.get(markKey(it)) ?? -1; // just added: at the top, where they'll see it
   const todo = items.filter(it => !m[markKey(it)]).sort((a, b) => ctx.order ? place(a) - place(b) || byKind(a, b) : byKind(a, b));
-  const done = items.filter(it => m[markKey(it)]).sort((a, b) => m[markKey(b)] - m[markKey(a)]);
-  for (const [group, isDone] of [[todo, false], [done, true]]) {
-    if (!group.length) continue;
-    if (isDone) frag.append(el("h3", "kind", `Done (${group.length})`));
-    const ul = el("ul", "rows");
-    group.forEach(it => ul.append(linkRow(it, isDone, ctx)));
-    frag.append(ul);
-  }
+  const hidden = items.filter(it => m[markKey(it)]).sort((a, b) => m[markKey(b)] - m[markKey(a)]);
+  const list = (group, row) => { const ul = el("ul", "rows"); group.forEach(it => ul.append(row(it))); return ul; };
+  if (todo.length) frag.append(list(todo, it => linkRow(it, ctx, !saved)));
+  else if (hidden.length) frag.append(el("p", "status", "You've hidden everything here."));
+  if (!hidden.length) return frag;
+  const page = location.hash, open = showHidden === page, b = el("button", "hidbtn", `Hidden (${hidden.length})`), ul = list(hidden, hiddenRow);
+  b.type = "button";
+  b.dataset.key = "hidden";
+  b.setAttribute("aria-expanded", String(open));
+  b.insertAdjacentHTML("beforeend", ICONS.down);
+  ul.hidden = !open;
+  b.addEventListener("click", () => {
+    ul.hidden = !ul.hidden;
+    showHidden = ul.hidden ? null : page;
+    b.setAttribute("aria-expanded", String(!ul.hidden));
+  });
+  frag.append(b, ul);
   return frag;
 }
 
@@ -1546,7 +1580,7 @@ async function showService(pack, rkey, keep) {
       return;
     }
     if (!ctx.saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to paste a link of your own."));
-    else body.append(linkRows(ctx.saved, ctx));
+    else body.append(linkRows(ctx.saved, ctx, true));
     if (s) {
       const p = el("p", "say");
       p.append(link("Open my sermon", `#s/${s.rkey}`));
@@ -1771,7 +1805,7 @@ async function showSermon(rkey) {
       li.append(a);
       cards.push(li);
     }
-    if (saved.length) body.append(linkRows(saved, ctx));
+    if (saved.length) body.append(linkRows(saved, ctx, true));
     else body.append(el("p", "status", "Nothing saved yet. Open the service and tap + on anything you want to keep."));
     if (cards.length) body.append(section("Find more", cards));
     const p = el("p", "small");

@@ -60,8 +60,6 @@
   .site { margin: 0 0 2px; font-size: var(--tiny); color: var(--muted); }
   .sec { font-size: var(--body); margin: 28px 0 12px; }
   .open { color: var(--blue); font-style: normal; }
-  .kind { font-size: var(--small); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
-          color: var(--muted); margin: 22px 0 10px; }
   [hidden] { display: none !important; }
 
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -128,7 +126,7 @@
            color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
   .nav a:hover { color: var(--blue); }
   .nav a[aria-current] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
-  .nav a:focus-visible, #menu a:focus-visible, #darkSwitch:focus-visible, .res a:focus-visible, #readings button:focus-visible, #tabs button:focus-visible, #ribbon:focus-visible
+  .nav a:focus-visible, #menu a:focus-visible, #darkSwitch:focus-visible, .hidbtn:focus-visible, .res a:focus-visible, #readings button:focus-visible, #tabs button:focus-visible, #ribbon:focus-visible
     { outline: 3px solid var(--blue); outline-offset: -3px; }
 
   /* ---- one service: the text, then its resources ---- */
@@ -198,7 +196,13 @@
   .res .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 14px; }
   .res .acts .btn { font-size: var(--small); padding: 6px 12px; }
   .res .acts .btn.icon { padding: 0; border-color: var(--blue); }
-  .done .title, .done .desc { color: var(--muted); }
+  .hid .title { color: var(--muted); }
+  .hid .side { padding: 8px 0; }
+  .hid .side .btn { font-size: var(--small); padding: 6px 12px; }
+  .hidbtn { display: flex; align-items: center; gap: 6px; min-height: 48px; margin-top: 8px; padding: 0; font: inherit; font-size: var(--small);
+            color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+  .hidbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .hidbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
   @media (hover: hover) and (pointer: fine) { .res:hover { background: var(--card); } .res .btn.icon:hover { background: var(--line); } }
   @media (min-width: 600px) { .res .side { flex-direction: row; align-items: center; } }
 </style>
@@ -321,6 +325,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=11"></script>
+<script type="module" src="/app.js?v=12"></script>
 </body>
 </html>
