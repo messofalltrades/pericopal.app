@@ -1067,7 +1067,7 @@ function byline(node, all) {
   const dids = all.length > 2 ? all.slice(0, 1) : all; // "@a and 4 others"
   dids.forEach((d, i) => {
     if (i) node.append(i === all.length - 1 ? " and " : ", ");
-    const by = el("span", "by", d === me?.did ? "you" : "");
+    const by = d === me?.did ? el("span", "by you", "you") : el("span", "by");
     node.append(by);
     if (d !== me?.did) identity(d).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
   });
@@ -1808,9 +1808,6 @@ async function showSermon(rkey) {
     if (saved.length) body.append(linkRows(saved, ctx, true));
     else body.append(el("p", "status", "Nothing saved yet. Open the service and tap + on anything you want to keep."));
     if (cards.length) body.append(section("Find more", cards));
-    const p = el("p", "small");
-    p.append(link("See this collection on Semble", `https://semble.so/profile/${me.handle}/collections/${s.rkey}`, true));
-    body.append(p);
   };
   async function load() {
     const s = find();
