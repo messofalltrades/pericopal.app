@@ -1,7 +1,8 @@
 {
-  // The ESV text for pericopal.app. See README.md.
+  // The ESV text for pericopal.app. See esv-worker/README.md.
+  // This file sits at the top of the repository because Cloudflare looks for it there.
   "name": "pericopal-esv",
-  "main": "src/index.js",
+  "main": "esv-worker/src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
