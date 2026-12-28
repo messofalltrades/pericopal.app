@@ -1079,7 +1079,8 @@ const RIBBON = '<svg class="ribbon" viewBox="0 0 22 26" aria-hidden="true"><path
 const ICONS = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-  dots: icon('<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.2"/>')
+  dots: icon('<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.2"/>'),
+  share: icon('<path d="M12 15V3.5M8 7.5l4-4 4 4M8.5 10.5h-3v10h13v-10h-3"/>')
 };
 
 // Links point to web pages, not files, so sort by what each source's page holds.
@@ -1144,6 +1145,24 @@ function actButton(kind, it, on, text, title, work, picture) {
   return b;
 }
 
+// Share: a phone or tablet opens its own share menu. A computer copies the link, and the button
+// says so for two seconds, so it can be used again.
+const sharesByMenu = () => !!navigator.share && matchMedia("(pointer: coarse)").matches;
+async function shareLink(b, url, title) {
+  if (sharesByMenu()) {
+    try { await navigator.share({ title, url }); return; }
+    catch (e) { if (e.name === "AbortError") return; console.warn("The share menu didn't open", e); }
+  }
+  try { await navigator.clipboard.writeText(url); }
+  catch (e) { console.error(e); toast("The link didn't copy. Open it and copy its address instead."); return; }
+  clearTimeout(b.again);
+  b.classList.remove("icon");
+  b.textContent = "Copied";
+  $("live").textContent = "";
+  requestAnimationFrame(() => { $("live").textContent = "Link copied"; });
+  b.again = setTimeout(() => { b.classList.add("icon"); b.innerHTML = ICONS.share; $("live").textContent = ""; }, 2000);
+}
+
 let moreFor = null; // the row whose extra buttons are open
 function linkRow(it, done, ctx) {
   const c = it.card.content, m = c.metadata || {}, key = urlKey(c.url);
@@ -1200,6 +1219,9 @@ function linkRow(it, done, ctx) {
     }));
     if (canRecommend) row.append(actButton("rec", it, mine, mine ? "Recommended" : "Recommend", title, () => toggleRecommend(it, ctx)));
     if (it.mineLinks?.length && ctx.canRemove && !it.mixed) row.append(actButton("del", it, false, "Remove my link", title, () => removeAdded(it, ctx)));
+    const share = actButton("share", it, false, sharesByMenu() ? "Share" : "Copy link", title, () => shareLink(share, a.href, title), ICONS.share);
+    if (!sharesByMenu()) share.title = "Copy link";
+    row.append(share);
     li.append(row);
   }
   return li;
