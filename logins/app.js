@@ -673,6 +673,43 @@ async function loadRecs(logos) {
   return out;
 }
 
+// What other people preaching this service have saved to their sermons: address -> accounts.
+// A sermon holds Pericopal's collection for its text, so the index can find sermons by that.
+const settled = async list => (await Promise.allSettled(list)).filter(x => x.status === "fulfilled").map(x => x.value);
+const didOf = uri => uri.split("/")[2];
+async function loadUses(readings, base) {
+  const hidden = await hiddenPromise, out = new Map(), sermons = new Set();
+  if (!hidden) return out;
+  const cards = (await settled(readings.map(r => backlinks(collUrl(r.rkey), CARD, ".content.url")))).flat()
+    .filter(u => didOf(u) !== DID && !hidden.accounts.has(didOf(u)));
+  await settled(cards.slice(0, 100).map(async u => {
+    const own = (await backlinks(u, LINK, ".card.uri")).filter(l => didOf(l) === didOf(u));
+    await settled(own.map(async l => {
+      const coll = (await getRecord(l)).value?.collection?.uri || "";
+      if (didOf(coll) === didOf(u) && asSermon(await getRecord(coll))?.base === base) sermons.add(coll);
+    }));
+  }));
+  await settled([...sermons].map(async coll => {
+    const own = (await backlinks(coll, LINK, ".collection.uri")).filter(l => didOf(l) === didOf(coll));
+    await settled(own.map(async l => {
+      const url = (await getRecord((await getRecord(l)).value.card.uri)).value?.content?.url;
+      if (url && !SEMBLE_COLL.test(url)) out.set(urlKey(url), (out.get(urlKey(url)) || new Set()).add(didOf(coll)));
+    }));
+  }));
+  return out;
+}
+
+// Everyone who uses or recommends a link, each counted once. Whoever added it isn't counted,
+// so nobody can move their own link up.
+const others = (map, key) => [...(map?.get(key) || [])].filter(d => d !== me?.did);
+const iUse = (it, base) => { const s = sermonFor(base); return !!s && savedLinks(s, it.card.content.url).length > 0; };
+function backers(it, ctx) {
+  const key = markKey(it), who = new Set([...others(ctx.recs, key), ...others(ctx.uses, key), ...it.savers.filter(d => d !== DID)]);
+  if (me && (iUse(it, ctx.base) || (ctx.logos && myRecs(it.card.content.url, ctx.logos).length))) who.add(me.did);
+  who.delete(it.adder);
+  return who.size;
+}
+
 // ---- adding a link to a reading's open collection ----
 let adding = null, titleFor = "";
 function askAdd(ctx) {
@@ -975,13 +1012,15 @@ const markKey = it => urlKey(it.card.content.url);
 
 let renderOpen = null; // redraws the open page from what's already loaded
 
-function byline(node, dids) {
+function byline(node, all) {
+  const dids = all.length > 2 ? all.slice(0, 1) : all; // "@a and 4 others"
   dids.forEach((d, i) => {
-    if (i) node.append(i === dids.length - 1 ? " and " : ", ");
+    if (i) node.append(i === all.length - 1 ? " and " : ", ");
     const by = el("span", "by", d === me?.did ? "you" : "");
     node.append(by);
     if (d !== me?.did) identity(d).then(id => { by.textContent = "@" + id.handle; }).catch(() => { by.textContent = "a contributor"; });
   });
+  if (dids.length < all.length) node.append(` and ${all.length - dids.length} others`);
 }
 
 // ---- one resource, one row: where it's from, what it is, and + to save it ----
@@ -1063,23 +1102,18 @@ function linkRow(it, done, ctx) {
   main.append(el("span", "title", title));
   if (desc) main.append(el("span", "desc", desc));
 
-  const others = ctx.sermon || it.mixed ? [] : it.savers.filter(d => d !== DID);
-  if (others.length) {
-    const p = el("span", "note", it.adder === DID ? "Also saved by " : "Added by ");
-    byline(p, others);
-    main.append(p);
-  }
+  // Who added it, how many use it, and who recommends it, on one line.
+  const note = el("span", "note"), say = text => note.append(note.childNodes.length ? ` · ${text}` : text);
+  const savers = ctx.sermon || it.mixed ? [] : it.savers.filter(d => d !== DID);
+  if (savers.length) { say(it.adder === DID ? "Also saved by " : "Added by "); byline(note, savers); }
+  const uses = others(ctx.uses, key).length;
+  if (uses) say(`Used in ${plural(uses + (iUse(it, ctx.base) ? 1 : 0), "sermon")}`);
   const canRecommend = ctx.logos && !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
   const mine = canRecommend && myRecs(c.url, ctx.logos).length > 0;
-  if (canRecommend) {
-    const who = [...(ctx.recs?.get(key) || [])].filter(d => d !== me?.did);
-    if (mine) who.unshift(me.did);
-    if (who.length) {
-      const p = el("span", "note", "Recommended by ");
-      byline(p, who);
-      main.append(p);
-    }
-  }
+  const fans = canRecommend ? others(ctx.recs, key) : [];
+  if (mine) fans.unshift(me.did);
+  if (fans.length) { say("Recommended by "); byline(note, fans); }
+  if (note.childNodes.length) main.append(note);
   a.append(src, main);
 
   const side = el("div", "side");
@@ -1113,11 +1147,22 @@ function linkRow(it, done, ctx) {
   return li;
 }
 
-// Things to read, then things to hear or watch, then the ones marked done in this browser.
+// Things to read, then things to hear or watch.
+const byKind = (a, b) => kindRank(a) - kindRank(b);
+const kindRank = it => mediaKind(it.card.content.url) !== "av" ? 0 : it.whole ? 1 : 2;
+// The links the most people use or recommend come first; the rest keep the usual order. This is
+// worked out once, when a reading opens, so nothing moves while someone is tapping.
+function popularOrder(items, ctx) {
+  const n = new Map(items.map(it => [it, [backers(it, ctx), others(ctx.recs, markKey(it)).length]]));
+  const sorted = [...items].sort((a, b) => n.get(b)[0] - n.get(a)[0] || n.get(b)[1] - n.get(a)[1] || byKind(a, b));
+  return new Map(sorted.map((it, i) => [markKey(it), i]));
+}
+
+// The ones marked done in this browser go to the bottom.
 function linkRows(items, ctx) {
   const frag = document.createDocumentFragment(), m = marks();
-  const rank = it => mediaKind(it.card.content.url) !== "av" ? 0 : it.whole ? 1 : 2;
-  const todo = items.filter(it => !m[markKey(it)]).sort((a, b) => rank(a) - rank(b));
+  const place = it => ctx.order?.get(markKey(it)) ?? 1e6;
+  const todo = items.filter(it => !m[markKey(it)]).sort((a, b) => ctx.order ? place(a) - place(b) || byKind(a, b) : byKind(a, b));
   const done = items.filter(it => m[markKey(it)]).sort((a, b) => m[markKey(b)] - m[markKey(a)]);
   for (const [group, isDone] of [[todo, false], [done, true]]) {
     if (!group.length) continue;
@@ -1153,7 +1198,7 @@ const SAMPLE = [
   "This is sample text, set in the typeface the passage will use, so you can judge its size and spacing on your own phone.",
   "Each numbered line stands in for one verse of this reading, which makes the page about as long as it will really be.",
   "The ESV will take the place of these lines once it is connected to the site.",
-  "Look at how far you scroll before the resources begin, and whether the numbers are easy to find without getting in the way."
+  "Tap See more to open the rest of a long reading, and See less to fold it up again."
 ];
 // "61:10-62:3", "2:(1-14) 15-20" or "17:1-7, 15-16" -> the verse numbers, as near as a sample needs.
 function sampleVerses(ref) {
@@ -1180,7 +1225,24 @@ function samplePassage(ref) {
 // ---- one service: the text, then its resources ----
 const SHORT = { OT: "OT", R1: "First", Ps: "Psalm", Ep: "Epistle", Go: "Gospel" };
 let held = null;       // the service on the first tab: { base, rkey, tab }
-let textHidden = false; // for this visit
+
+// Long readings start folded, so the resources are never far away. Opening one lasts for the visit.
+const unfolded = new Set();
+function foldText() {
+  const box = $("passage"), more = $("textMore"), open = unfolded.has(held?.rkey);
+  const long = $("passageText").offsetHeight > 9 * parseFloat(getComputedStyle(box).lineHeight);
+  box.classList.toggle("folded", long && !open);
+  more.hidden = !long;
+  more.firstElementChild.textContent = open ? "See less" : "See more";
+  more.setAttribute("aria-expanded", String(open));
+}
+$("textMore").addEventListener("click", () => {
+  const open = !unfolded.has(held.rkey);
+  if (open) unfolded.add(held.rkey); else unfolded.delete(held.rkey);
+  foldText();
+  if (!open && $("ref").getBoundingClientRect().top < 0) $("ref").scrollIntoView();
+});
+new ResizeObserver(foldText).observe($("passageText")); // the typeface arriving, or the phone turning
 
 function hold(pack, rkey) {
   held = { base: pack.base, rkey, tab: held?.base === pack.base ? held.tab : 0 };
@@ -1266,6 +1328,7 @@ async function showService(pack, rkey, keep) {
   if (held?.base !== base) moreFor = null;
   hold(pack, r.rkey);
   let ctx, loaded, failed;
+  const usesReady = loadUses(readings, base).catch(e => { console.warn("Use counts can't be loaded right now", e); return new Map(); });
 
   function top() {
     document.title = `${r.ref} · Pericopal`;
@@ -1305,14 +1368,7 @@ async function showService(pack, rkey, keep) {
       nav.append(b);
     }
     $("ref").textContent = r.ref;
-    drawText();
   }
-  function drawText() {
-    $("textToggle").textContent = textHidden ? "Show text" : "Hide text";
-    $("textToggle").setAttribute("aria-expanded", String(!textHidden));
-    $("text").hidden = textHidden;
-  }
-  $("textToggle").onclick = () => { textHidden = !textHidden; drawText(); };
 
   function outside() {
     const p = $("textLinks");
@@ -1385,23 +1441,28 @@ async function showService(pack, rkey, keep) {
 
   // Opens one reading: what's known at once, then its resources as they arrive.
   async function start() {
-    const mineCtx = ctx = { base, rkey: r.rkey, uri: r.uri, title: r.ref, logos: null, recs: null, saved: ctx?.saved || [], canRemove: true,
+    const mineCtx = ctx = { base, rkey: r.rkey, uri: r.uri, title: r.ref, logos: null, recs: null, uses: null, order: null, saved: ctx?.saved || [], canRemove: true,
       keys: () => new Set((loaded?.own || []).map(markKey)) };
     const still = () => live() && ctx === mineCtx;
     loaded = null; failed = false;
-    $("passage").textContent = "";
-    $("passage").append(samplePassage(r.ref));
+    $("passageText").textContent = "";
+    $("passageText").append(samplePassage(r.ref));
+    foldText();
     draw();
     try {
       const [got] = await Promise.all([load(), loadSaved(mineCtx).catch(e => console.warn(e))]);
       if (!still()) return;
+      mineCtx.logos = logosOf(got.own);
+      // What people use and recommend decides the order, so give it a moment. If it's late, it
+      // still shows on the rows but doesn't move them.
+      const recsReady = mineCtx.logos ? loadRecs(mineCtx.logos).catch(e => { console.warn("Recommendations can't be loaded right now", e); return new Map(); }) : new Map();
+      const counts = Promise.all([recsReady, usesReady, me?.cardsReady().catch(() => {})]).then(([recs, uses]) => Object.assign(mineCtx, { recs, uses }));
+      const late = await Promise.race([counts.then(() => false), new Promise(ok => setTimeout(ok, 2500, true))]);
+      if (!still()) return;
+      mineCtx.order = popularOrder(got.list, mineCtx);
       loaded = got;
-      ctx.logos = logosOf(got.own);
       keepFocus(draw);
-      if (ctx.logos) loadRecs(ctx.logos).then(recs => {
-        mineCtx.recs = recs;
-        if (still() && recs.size) keepFocus(resources);
-      }).catch(e => console.warn("Recommendations can't be loaded right now", e));
+      if (late) counts.then(() => { if (still()) keepFocus(resources); });
     } catch (e) {
       if (!still()) return;
       console.error(e);

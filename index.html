@@ -532,7 +532,7 @@
     let u;
     try { u = new URL(url); } catch (e) { return "read"; }
     const host = u.hostname.replace(/^www\./, ""), path = u.pathname;
-    if (host === "scholar.csl.edu") return /^\/(cs\d{4}|lal[a-z]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
+    if (host === "scholar.csl.edu") return /^\/(cs\d{4}|lal[a-z0-9]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
     if (host === "1517.org") return /^\/(podcast-overview|podcasts?|videos?)\//.test(path) ? "av" : "read";
     if (host === "mbird.com") return /^\/podcasts?\//.test(path) ? "av" : "read";
     return "read";
