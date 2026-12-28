@@ -2,6 +2,8 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=14";
+
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
 const PAGE = 12;
@@ -290,7 +292,7 @@ onSubmit("signInDialog", "signInGo", "Opening…", async () => {
 
 const HASH = /^#(c\/[a-z0-9]+|s\/[a-z0-9]+|mine|upcoming|past)$/i;
 function hashFrom(state) {
-  try { const h = JSON.parse(state).hash; return HASH.test(h) ? h : ""; } catch (e) { return ""; }
+  try { const h = JSON.parse(state).hash; return HASH.test(h) || ADDRESS.test(h) ? h : ""; } catch (e) { return ""; }
 }
 
 // Must run before the page reads the hash: the answer from the sign-in page arrives there.
@@ -554,8 +556,9 @@ function chooseText(sermon) {
       const choice = choices.find(c => c.value === picked());
       if (!choice) return fail("textErr", null, "Pick a text first.");
       try {
-        dialog.result = await inLine(() => setText(sermon, choice.ref));
+        const set = dialog.result = await inLine(() => setText(sermon, choice.ref));
         dialog.close();
+        if (set.stuck) toast(stuckNote(choice.ref));
       } catch (e) {
         console.error(e);
         if (e.told) { dialog.close(); return; }
@@ -596,9 +599,31 @@ async function startSermon(base, text, tapped) {
   } catch (e) { if (e.told) throw e; console.warn(e); }
   return asSermon(rec);
 }
-// The person's own choice, so it counts as tapped.
+// The person's own choice, so it counts as tapped. What they recommended for this sermon goes with
+// it to the new text. With the ribbon off there's nowhere to go, so it waits at the old one.
 async function setText(sermon, text) {
-  return asSermon(await put(COLL, sermon.uri, sermon.rec.cid, { ...sermon.rec.value, description: describe(sermon.day, text, true), updatedAt: now() }));
+  const s = asSermon(await put(COLL, sermon.uri, sermon.rec.cid, { ...sermon.rec.value, description: describe(sermon.day, text, true), updatedAt: now() }));
+  if (text) {
+    try { await moveRecs(s); }
+    catch (e) { if (e.told) throw e; console.error(e); s.stuck = true; }
+  }
+  return s;
+}
+const stuckNote = ref => `${ref} is your text, but what you recommended didn't move with it. Turn the ribbon off and on to try again.`;
+async function moveRecs(sermon) {
+  await me.cardsReady();
+  const mine = [...me.conns.values()].filter(c => c.value?.connectionType === RECOMMEND && savedLinks(sermon, c.value.source).length);
+  if (!mine.length) return;
+  const day = await Promise.all((await readingsOf(sermon.base)).map(async x =>
+    ({ ref: x.ref, links: logosLinks((await loadItems(x.uri)).items).map(it => it.card.content.url) })));
+  const to = day.find(x => x.ref === sermon.text)?.links[0], here = new Set(day.flatMap(x => x.links));
+  if (!to) return;
+  for (const c of mine) {
+    if (c.value.target === to || !here.has(c.value.target)) continue; // or it's for another service
+    const at = now();
+    if (!myRecs(c.value.source, to).length) await create(CONN, { ...c.value, target: to, createdAt: at, updatedAt: at });
+    await remove([c.uri]);
+  }
 }
 const removeSermon = sermon => remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
 
@@ -609,10 +634,11 @@ async function tapRibbon(reading, base) {
   await tap("ribbon", async () => {
     await me.cardsReady();
     const s = sermonFor(base), off = s?.text === reading.ref, n = s ? savedCount(s) : 0;
+    let set = null;
     if (!s) await startSermon(base, reading.ref, true);
     else if (off && !n) await removeSermon(s);
-    else await setText(s, off ? null : reading.ref);
-    toast(!off ? `${reading.ref} is your text. Pericopal will open here.`
+    else set = await setText(s, off ? null : reading.ref);
+    toast(set?.stuck ? stuckNote(reading.ref) : !off ? `${reading.ref} is your text. Pericopal will open here.`
       : n ? `Ribbon off. What you saved is still in My sermons.` : "Ribbon off.");
   });
 }
@@ -663,21 +689,26 @@ async function toggleSave(it, ctx) {
   });
 }
 
-// A recommendation is a Semble connection from the resource to the reading's Logos link.
+// A recommendation is a Semble connection from the resource to the Logos link for the text the
+// person is preaching, whichever reading the resource is listed under. Each page says where that
+// is with ctx.credit().
 const myRecs = (url, logos) => me ? [...me.conns.values()].filter(c => c.value?.connectionType === RECOMMEND &&
   c.value.target === logos && urlKey(c.value.source) === urlKey(url)) : [];
 async function toggleRecommend(it, ctx) {
   if (!me) return askSignIn("Sign in to recommend this to others preaching this text.");
   const url = it.card.content.url;
   await tap(`rec:${urlKey(url)}`, async () => {
-    const have = myRecs(url, ctx.logos).map(c => c.uri);
+    const to = ctx.credit();
+    if (!to?.logos) return;
+    const have = myRecs(url, to.logos).map(c => c.uri);
     if (have.length) {
       await remove(have);
       $("live").textContent = "Recommendation removed";
     } else {
       const at = now();
-      await create(CONN, { source: url, target: ctx.logos, connectionType: RECOMMEND, createdAt: at, updatedAt: at });
+      await create(CONN, { source: url, target: to.logos, connectionType: RECOMMEND, createdAt: at, updatedAt: at });
       $("live").textContent = "Recommended";
+      if (ctx.title && to.ref && to.ref !== ctx.title) toast(`Recommended for ${to.ref}.`);
       if (ctx.base) {
         try { await saveTo(await ensureSermon(ctx), it); }
         catch (e) { if (e.told) throw e; console.error(e); toast("Recommended, but it didn't save to your sermon."); }
@@ -701,40 +732,48 @@ async function loadRecs(logos) {
   return out;
 }
 
-// What other people preaching this service have saved to their sermons: address -> accounts.
+// The sermons people are preparing for this service, each with its text and what's saved in it.
 // A sermon holds Pericopal's collection for the service, so the index can find sermons by that.
 const settled = async list => (await Promise.allSettled(list)).filter(x => x.status === "fulfilled").map(x => x.value);
 const didOf = uri => uri.split("/")[2];
 async function loadUses(pack) {
   const { base } = pack;
-  const hidden = await hiddenPromise, out = new Map(), sermons = new Set();
-  if (!hidden) return out;
+  const hidden = await hiddenPromise, sermons = new Map();
+  if (!hidden) return [];
   const cards = (await backlinks(collUrl(rkeyOf(pack.rec.uri)), CARD, ".content.url"))
     .filter(u => didOf(u) !== DID && !hidden.accounts.has(didOf(u)));
   await settled(cards.slice(0, 100).map(async u => {
     const own = (await backlinks(u, LINK, ".card.uri")).filter(l => didOf(l) === didOf(u));
     await settled(own.map(async l => {
       const coll = (await getRecord(l)).value?.collection?.uri || "";
-      if (didOf(coll) === didOf(u) && asSermon(await getRecord(coll))?.base === base) sermons.add(coll);
+      const s = didOf(coll) === didOf(u) && asSermon(await getRecord(coll));
+      if (s && s.base === base) sermons.set(coll, { did: didOf(coll), text: s.text, keys: new Set() });
     }));
   }));
-  await settled([...sermons].map(async coll => {
+  await settled([...sermons].map(async ([coll, s]) => {
     const own = (await backlinks(coll, LINK, ".collection.uri")).filter(l => didOf(l) === didOf(coll));
     await settled(own.map(async l => {
       const url = (await getRecord((await getRecord(l)).value.card.uri)).value?.content?.url;
-      if (url && !SEMBLE_COLL.test(url)) out.set(urlKey(url), (out.get(urlKey(url)) || new Set()).add(didOf(coll)));
+      if (url && !SEMBLE_COLL.test(url)) s.keys.add(urlKey(url));
     }));
   }));
+  return [...sermons.values()];
+}
+// A saved resource counts for the text of the sermon it's in, whichever reading it's listed under:
+// address -> the accounts using it on this text.
+function usesOf(sermons, ref) {
+  const out = new Map();
+  for (const s of sermons) if (s.text === ref) for (const k of s.keys) out.set(k, (out.get(k) || new Set()).add(s.did));
   return out;
 }
 
 // Everyone who uses or recommends a link, each counted once. Whoever added it isn't counted,
 // so nobody can move their own link up.
 const others = (map, key) => [...(map?.get(key) || [])].filter(d => d !== me?.did);
-const iUse = (it, base) => { const s = sermonFor(base); return !!s && savedLinks(s, it.card.content.url).length > 0; };
+const iUse = (it, ctx) => { const s = sermonFor(ctx.base); return !!s && s.text === ctx.ref && savedLinks(s, it.card.content.url).length > 0; };
 function backers(it, ctx) {
-  const key = markKey(it), who = new Set([...others(ctx.recs, key), ...others(ctx.uses, key), ...it.savers.filter(d => d !== DID)]);
-  if (me && (iUse(it, ctx.base) || (ctx.logos && myRecs(it.card.content.url, ctx.logos).length))) who.add(me.did);
+  const key = markKey(it), who = new Set([...others(ctx.recs, key), ...others(ctx.uses, key), ...(it.from ? [] : it.savers.filter(d => d !== DID))]);
+  if (me && (iUse(it, ctx) || (ctx.logos && myRecs(it.card.content.url, ctx.logos).length))) who.add(me.did);
   who.delete(it.adder);
   return who.size;
 }
@@ -1161,7 +1200,7 @@ let moreFor = null; // the row whose extra buttons are open
 let showHidden = null; // the page whose hidden resources are showing
 // A resource someone hid: its title, which still opens, and a button to bring it back.
 function hiddenRow(it) {
-  const c = it.card.content, { title } = rowText(it, !it.mixed), li = el("li", "res hid"), a = el("a"), main = el("span", "main");
+  const c = it.card.content, { title } = rowText(it, !it.mixed && !it.from), li = el("li", "res hid"), a = el("a"), main = el("span", "main");
   a.href = webUrl(c.url).href;
   a.target = "_blank";
   a.rel = "noopener";
@@ -1183,7 +1222,7 @@ function hiddenRow(it) {
 }
 function linkRow(it, ctx, canHide) {
   const c = it.card.content, m = c.metadata || {}, key = urlKey(c.url);
-  const { title, desc } = rowText(it, !ctx.sermon && !it.mixed);
+  const { title, desc } = rowText(it, !ctx.sermon && !it.mixed && !it.from);
   const li = el("li", "res"), a = el("a");
   a.href = webUrl(c.url).href;
   a.target = "_blank";
@@ -1193,18 +1232,20 @@ function linkRow(it, ctx, canHide) {
   main.append(el("span", "title", title), src);
   if (desc) main.append(el("span", "desc", desc));
 
-  // Who added it, how many use it, and who recommends it, on one line.
+  // Where it's listed if that's another reading, who added it, how many use it, and who
+  // recommends it, on one line. The last two are for this page's text.
   const note = el("span", "note"), say = text => note.append(note.childNodes.length ? ` · ${text}` : text);
-  const canRecommend = ctx.logos && !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
-  const mine = canRecommend && myRecs(c.url, ctx.logos).length > 0;
+  const canRecommend = !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
+  const mine = canRecommend && ctx.logos && myRecs(c.url, ctx.logos).length > 0;
   // Putting a link in the reading's collection again, as people can on Semble, says the same
   // thing as Recommend, so both show as recommending it.
-  const again = ctx.sermon || it.mixed ? [] : it.savers.filter(d => d !== DID);
-  const fans = new Set([...(mine ? [me.did] : []), ...again, ...(canRecommend ? others(ctx.recs, key) : [])]);
+  const again = ctx.sermon || it.mixed || it.from ? [] : it.savers.filter(d => d !== DID);
+  const fans = new Set([...(mine ? [me.did] : []), ...again, ...(canRecommend && ctx.logos ? others(ctx.recs, key) : [])]);
   fans.delete(it.adder);
-  if (again.includes(it.adder)) { say("Added by "); byline(note, [it.adder]); }
+  if (it.from) say(`From the ${it.from}`);
+  if (again.includes(it.adder) || (it.from && it.adder !== DID)) { say("Added by "); byline(note, [it.adder]); }
   const uses = others(ctx.uses, key).length;
-  if (uses) say(`Used in ${plural(uses + (iUse(it, ctx.base) ? 1 : 0), "sermon")}`);
+  if (uses) say(`Used in ${plural(uses + (iUse(it, ctx) ? 1 : 0), "sermon")}`);
   if (fans.size) { say("Recommended by "); byline(note, [...fans]); }
   if (note.childNodes.length) main.append(note);
   a.append(main);
@@ -1233,11 +1274,15 @@ function linkRow(it, ctx, canHide) {
       const rows = [...document.querySelectorAll('.res:not(.hid) [data-key^="more:"]')].filter(x => !x.closest("[hidden]"));
       (rows[Math.min(at, rows.length - 1)] || document.querySelector(".hidbtn"))?.focus({ preventScroll: true });
     }));
-    if (canRecommend) row.append(actButton("rec", it, mine, mine ? "Recommended" : "Recommend", title, () => toggleRecommend(it, ctx)));
-    if (it.mineLinks?.length && ctx.canRemove && !it.mixed) row.append(actButton("del", it, false, "Remove my link", title, () => removeAdded(it, ctx)));
     const share = actButton("share", it, false, sharesByMenu() ? "Share" : "Copy link", title, () => shareLink(share, a.href, title), ICONS.share);
     if (!sharesByMenu()) share.title = "Copy link";
     row.append(share);
+    const to = canRecommend && ctx.credit();
+    if (to?.logos) {
+      const did = myRecs(c.url, to.logos).length > 0;
+      row.append(actButton("rec", it, did, (did ? "Recommended" : "Recommend") + (to.ref ? ` for ${to.ref}` : ""), title, () => toggleRecommend(it, ctx)));
+    }
+    if (it.mineLinks?.length && ctx.canRemove && !it.mixed && !it.from) row.append(actButton("del", it, false, "Remove my link", title, () => removeAdded(it, ctx)));
     li.append(row);
   }
   return li;
@@ -1256,7 +1301,7 @@ function popularOrder(items, ctx) {
 
 // The ones hidden in this browser fold up at the bottom. What someone saved can't be hidden: the
 // check mark takes it off the list instead.
-function linkRows(items, ctx, saved) {
+function linkRows(items, ctx, saved, extra = []) {
   const frag = document.createDocumentFragment(), m = saved ? {} : marks();
   const place = it => ctx.order?.get(markKey(it)) ?? -1; // just added: at the top, where they'll see it
   const todo = items.filter(it => !m[markKey(it)]).sort((a, b) => ctx.order ? place(a) - place(b) || byKind(a, b) : byKind(a, b));
@@ -1264,8 +1309,9 @@ function linkRows(items, ctx, saved) {
   const list = (group, row) => { const ul = el("ul", "rows"); group.forEach(it => ul.append(row(it))); return ul; };
   if (todo.length) frag.append(list(todo, it => linkRow(it, ctx, !saved)));
   else if (hidden.length) frag.append(el("p", "status", "You've hidden everything here."));
-  if (!hidden.length) return frag;
-  const page = location.hash, open = showHidden === page, b = el("button", "hidbtn", `Hidden (${hidden.length})`), ul = list(hidden, hiddenRow);
+  if (!hidden.length && !extra.length) return frag;
+  const page = location.hash, open = showHidden === page, b = el("button", "hidbtn", `Hidden (${hidden.length + extra.length})`), ul = list(hidden, hiddenRow);
+  ul.prepend(...extra);
   b.type = "button";
   b.dataset.key = "hidden";
   b.setAttribute("aria-expanded", String(open));
@@ -1399,7 +1445,8 @@ function hold(pack, rkey) {
 }
 
 function showOnly(id, nav) {
-  for (const x of ["home", "service", "detail", "mine"]) $(x).hidden = x !== id;
+  for (const x of ["home", "service", "detail", "mine", "fi"]) $(x).hidden = x !== id;
+  document.documentElement.classList.toggle("fi-on", id === "fi");
   $("mineBack").hidden = true; // only one sermon's page shows it
   for (const n of ["navService", "navUpcoming", "navMine"]) {
     if (n === nav) $(n).setAttribute("aria-current", "page"); else $(n).removeAttribute("aria-current");
@@ -1476,8 +1523,26 @@ async function showService(pack, rkey, keep) {
     readings.find(x => x.code === "Go") || readings[0];
   if (held?.base !== base) moreFor = null;
   hold(pack, r.rkey);
-  let ctx, loaded, failed;
-  const usesReady = loadUses(pack).catch(e => { console.warn("Use counts can't be loaded right now", e); return new Map(); });
+  let ctx, loaded, failed, sermons = [];
+  const usesReady = loadUses(pack).catch(e => { console.warn("Use counts can't be loaded right now", e); return []; }).then(all => sermons = all);
+
+  // Saving and recommending count for the text they're preaching, whichever reading is open. With
+  // no text marked, recommending counts for the open one, which becomes their text if this starts
+  // the sermon.
+  const texts = new Map(); // a reading's address -> its Logos link, and who recommends what for it
+  const myReading = () => { const s = sermonFor(base); return s?.text ? readings.find(x => x.ref === s.text) : r; };
+  const credit = () => texts.get(myReading()?.uri) || null;
+  async function recsFor(t) {
+    if (!t.logos) return new Map();
+    try { return t.recs ||= await loadRecs(t.logos); }
+    catch (e) { console.warn("Recommendations can't be loaded right now", e); return new Map(); }
+  }
+  async function loadCredit() {
+    const x = myReading();
+    if (!x || x === r) return;
+    if (!texts.has(x.uri)) texts.set(x.uri, { ref: x.ref, logos: logosOf((await loadItems(x.uri)).items), recs: null });
+    await recsFor(texts.get(x.uri));
+  }
 
   function top() {
     document.title = `${r.ref} · Pericopal`;
@@ -1536,7 +1601,32 @@ async function showService(pack, rkey, keep) {
     const have = new Set(list.map(markKey));
     for (const it of whole.items)
       if (!it.sub && hostOf(it.card.content.url) !== "biblegateway.com" && !have.has(markKey(it))) list.push({ ...it, whole: true });
-    return { own: own.items, list, indexOk: own.indexOk };
+    return { own: own.items, list, extra: [], indexOk: own.indexOk };
+  }
+  // What people preaching this text, this person included, saved or recommended from the service's
+  // other readings. Only what Pericopal already lists shows, never a link someone kept to themselves.
+  async function helped(c, list) {
+    const keys = new Set(c.kept), s = sermonFor(base);
+    for (const m of [c.uses, c.recs]) for (const k of m?.keys() || []) if (others(m, k).length) keys.add(k);
+    if (s?.text === c.ref) c.saved.forEach(it => keys.add(markKey(it)));
+    if (me && c.logos) for (const x of me.conns.values())
+      if (x.value?.connectionType === RECOMMEND && x.value.target === c.logos) keys.add(urlKey(x.value.source));
+    list.forEach(it => keys.delete(markKey(it)));
+    if (!keys.size) return [];
+    const out = [];
+    const rest = await Promise.all(readings.filter(x => x.uri !== c.uri).map(async x =>
+      ({ x, items: await loadItems(x.uri).then(got => got.items, e => { console.warn(e); return []; }) })));
+    for (const { x, items } of rest) for (const it of items) {
+      if (it.sub || isLogos(it.card.content.url) || hostOf(it.card.content.url) === "biblegateway.com" || !keys.delete(markKey(it))) continue;
+      out.push({ ...it, mineLinks: [], from: `${x.alt ? "alternate " : ""}${x.label}` });
+      c.kept.add(markKey(it)); // stays until they leave this reading, so a slip can be undone
+    }
+    return out;
+  }
+  // One that turns up after the list has been drawn goes last, so nothing moves under a finger.
+  function addExtra(c, got, extra) {
+    got.extra = extra;
+    for (const it of extra) if (c.order && !c.order.has(markKey(it))) c.order.set(markKey(it), c.order.size);
   }
   async function loadSaved(c) {
     const s = sermonFor(base);
@@ -1545,7 +1635,8 @@ async function showService(pack, rkey, keep) {
 
   function resources() {
     const tabs = $("tabs"), body = $("resources");
-    const count = loaded ? ` (${loaded.list.length})` : "", s = sermonFor(base);
+    const all = loaded ? [...loaded.list, ...loaded.extra] : [];
+    const count = loaded ? ` (${all.length})` : "", s = sermonFor(base);
     tabs.textContent = "";
     [`Resources${count}`, `My resources${s ? ` (${ctx.saved.length})` : ""}`].forEach((text, i) => {
       const b = el("button", null, text);
@@ -1558,9 +1649,11 @@ async function showService(pack, rkey, keep) {
     $("addBtn").hidden = !r.open && held.tab === 0;
     $("addBtn").onclick = () => askAdd({ ...ctx, justMine: held.tab === 1 });
     body.textContent = "";
-    if (held.tab === 1) { mineHere(body, s); return; }
+    const first = impressions.forReading(r, base);
+    if (held.tab === 1) { if (first.mine) body.append(first.mine); mineHere(body, s); return; }
+    if (first.top) body.append(first.top);
     if (!loaded) { body.append(el("p", "status", failed ? "Couldn't load the resources. Please try again in a moment." : "Loading resources…")); return; }
-    body.append(loaded.list.length ? linkRows(loaded.list, ctx) : el("p", "status", "No resources for this reading yet."));
+    body.append(all.length ? linkRows(all, ctx, false, first.hidden) : el("p", "status", "No resources for this reading yet."));
     if (!loaded.indexOk) body.append(el("p", "status", "Links other people have added can't be loaded right now."));
   }
   function mineHere(body, s) {
@@ -1572,7 +1665,11 @@ async function showService(pack, rkey, keep) {
       return;
     }
     if (!ctx.saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to paste a link of your own."));
-    else body.append(linkRows(ctx.saved, ctx, true));
+    else {
+      // These are for their sermon, so what the rows say is about its text, not the open reading.
+      const t = credit();
+      body.append(linkRows(ctx.saved, { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
+    }
     if (s) {
       const p = el("p", "say");
       p.append(link("Open my sermon", `#s/${s.rkey}`));
@@ -1599,26 +1696,29 @@ async function showService(pack, rkey, keep) {
 
   // Opens one reading: what's known at once, then its resources as they arrive.
   async function start() {
-    const mineCtx = ctx = { base, rkey: r.rkey, uri: r.uri, title: r.ref, logos: null, recs: null, uses: null, order: null, saved: ctx?.saved || [], canRemove: true,
+    const mineCtx = ctx = { base, rkey: r.rkey, uri: r.uri, title: r.ref, ref: r.ref, logos: null, credit, recs: null, uses: null, order: null, saved: ctx?.saved || [], kept: new Set(), canRemove: true,
       keys: () => new Set((loaded?.own || []).map(markKey)) };
     const still = () => live() && ctx === mineCtx;
     loaded = null; failed = false;
     showText(still);
     draw();
     try {
-      const [got] = await Promise.all([load(), loadSaved(mineCtx).catch(e => console.warn(e))]);
+      const [got] = await Promise.all([load(), loadSaved(mineCtx).catch(e => console.warn(e)), loadCredit().catch(e => console.warn(e))]);
       if (!still()) return;
-      mineCtx.logos = logosOf(got.own);
+      if (!texts.has(r.uri)) texts.set(r.uri, { ref: r.ref, logos: logosOf(got.own), recs: null });
+      mineCtx.logos = texts.get(r.uri).logos;
       // What people use and recommend decides the order, so give it a moment. If it's late, it
       // still shows on the rows but doesn't move them.
-      const recsReady = mineCtx.logos ? loadRecs(mineCtx.logos).catch(e => { console.warn("Recommendations can't be loaded right now", e); return new Map(); }) : new Map();
-      const counts = Promise.all([recsReady, usesReady, me?.cardsReady().catch(() => {})]).then(([recs, uses]) => Object.assign(mineCtx, { recs, uses }));
-      const late = await Promise.race([counts.then(() => false), new Promise(ok => setTimeout(ok, 2500, true))]);
+      const counts = Promise.all([recsFor(texts.get(r.uri)), usesReady, me?.cardsReady().catch(() => {})])
+        .then(([recs]) => Object.assign(mineCtx, { recs, uses: usesOf(sermons, mineCtx.ref) }));
+      const extra = counts.then(() => helped(mineCtx, got.list));
+      const soon = await Promise.race([extra, new Promise(ok => setTimeout(ok, 2500, null))]);
       if (!still()) return;
-      mineCtx.order = popularOrder(got.list, mineCtx);
+      got.extra = soon || [];
+      mineCtx.order = popularOrder([...got.list, ...got.extra], mineCtx);
       loaded = got;
       keepFocus(draw);
-      if (late) counts.then(() => { if (still()) keepFocus(resources); });
+      if (!soon) extra.then(() => helped(mineCtx, loaded.list)).then(x => { if (still()) { addExtra(mineCtx, loaded, x); keepFocus(resources); } });
     } catch (e) {
       if (!still()) return;
       console.error(e);
@@ -1631,8 +1731,10 @@ async function showService(pack, rkey, keep) {
     const c = ctx;
     draw();
     if (!loaded) return;
-    Promise.all([load(), loadSaved(c)]).then(([next]) => {
+    Promise.all([load(), loadSaved(c), loadCredit().catch(e => console.warn(e))]).then(async ([next]) => {
+      const extra = await helped(c, next.list);
       if (!live() || ctx !== c) return;
+      addExtra(c, next, extra);
       loaded = next;
       keepFocus(draw);
     }).catch(e => console.warn(e));
@@ -1675,7 +1777,7 @@ async function showDetail(rkey, keep) {
     document.title = `${title} · Pericopal`;
     $("cdesc").textContent = cleanDesc(v.description);
     $("cdesc").hidden = !$("cdesc").textContent;
-    const ctx = { uri: collUri, title, logos: logosOf(items), recs: null, canRemove: true, keys: () => new Set(items.map(markKey)) };
+    const ctx = { uri: collUri, title, logos: logosOf(items), credit: () => ({ logos: ctx.logos }), recs: null, canRemove: true, keys: () => new Set(items.map(markKey)) };
     const draw = () => {
       const links = items.filter(it => !it.sub), subs = items.filter(it => it.sub);
       body.textContent = "";
@@ -1722,20 +1824,21 @@ function showMine() {
   renderOpen = () => {
     $("mineTitle").textContent = "My sermons";
     body.textContent = "";
-    if (!me) return signedOutNote(body);
-    const all = mySermons(), t = today();
+    if (!me) { signedOutNote(body); if (accountState !== "wait") body.append(...impressions.rest([])); return; }
+    const all = mySermons(), t = today(), first = impressions.next(all);
+    if (first) body.append(first);
     if (!all.length) {
       body.append(el("p", "status", "No sermons yet."));
       const p = el("p");
       p.append(link("Choose a service", "#upcoming"), ", then save a resource or tap the ribbon beside your text.");
-      body.append(p);
+      body.append(p, ...impressions.rest(all));
       return;
     }
     const card = s => {
       const li = el("li"), a = el("a");
       a.href = `#s/${s.rkey}`;
       a.append(el("p", "title", s.label), el("p", "desc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)),
-        el("p", "meta", savedCount(s) ? `${savedCount(s)} saved` : "Nothing saved yet"));
+        el("p", "meta", [savedCount(s) ? `${savedCount(s)} saved` : "", impressions.noteFor(s)].filter(Boolean).join(" · ") || "Nothing saved yet"));
       if (s.text) a.insertAdjacentHTML("beforeend", RIBBON);
       li.append(a);
       return li;
@@ -1744,6 +1847,7 @@ function showMine() {
     const past = all.filter(s => s.date < t).sort((a, b) => b.date.localeCompare(a.date));
     if (now.length) body.append(section("Current", now.map(card)));
     if (past.length) body.append(section("Past", past.map(card)));
+    body.append(...impressions.rest(all));
   };
   renderOpen();
   me?.cardsReady().then(() => { if (token === detailToken) renderOpen?.(); }, () => {});
@@ -1767,8 +1871,8 @@ async function showSermon(rkey) {
     return;
   }
   $("mineBack").hidden = false;
-  const ctx = { sermon: find().uri, logos: null, recs: null };
-  let items = [], pack = null;
+  const ctx = { sermon: find().uri, logos: null, recs: null, credit: () => find()?.text === ctx.ref ? { ref: ctx.ref, logos: ctx.logos } : null };
+  let items = [], pack = null, ready = false;
   const draw = () => {
     const s = find();
     if (!s) return;
@@ -1789,7 +1893,10 @@ async function showSermon(rkey) {
       });
     }));
     body.append(el("p", "cdesc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)), row);
-    const saved = items.filter(i => !i.sub), cards = [];
+    const saved = items.filter(i => !i.sub), cards = [], first = impressions.forSermon(s);
+    if (first) body.append(first);
+    const earlier = impressions.earlierFor(s);
+    if (earlier) body.append(earlier);
     if (pack) {
       const li = el("li"), a = el("a");
       a.href = `#c/${rkeyOf(pack.rec.uri)}`;
@@ -1798,19 +1905,21 @@ async function showSermon(rkey) {
       cards.push(li);
     }
     if (saved.length) body.append(linkRows(saved, ctx, true));
-    else body.append(el("p", "status", "Nothing saved yet. Open the service and tap + on anything you want to keep."));
+    else body.append(el("p", "status", ready ? "No resources saved yet. Open the service and tap + on anything you want to keep." : "Loading what you've saved…"));
     if (cards.length) body.append(section("Find more", cards));
+    body.append(el("p", "seen", "Your text and saved resources are public on Semble. Your first impressions are private unless you post them."));
   };
   async function load() {
     const s = find();
     if (!s) return;
     items = await sermonItems(s);
     if (token !== detailToken) return;
+    ready = true;
     keepFocus(draw);
     const reading = (await readingsOf(s.base)).find(x => x.ref === s.text);
     const logos = reading ? logosOf((await loadItems(reading.uri)).items) : null;
-    if (token !== detailToken || logos === ctx.logos) return;
-    ctx.logos = logos;
+    if (token !== detailToken || (logos === ctx.logos && s.text === ctx.ref)) return;
+    Object.assign(ctx, { ref: s.text, logos, recs: null });
     keepFocus(draw);
     if (logos) loadRecs(logos).then(recs => { ctx.recs = recs; if (token === detailToken) keepFocus(draw); })
       .catch(e => console.warn("Recommendations can't be loaded right now", e));
@@ -1818,16 +1927,56 @@ async function showSermon(rkey) {
   renderOpen = () => { keepFocus(draw); };
   // A resource taken out stays listed until the page is left, so a slip can be undone.
   draw();
-  if (!items.length) body.querySelector(".status").textContent = "Loading what you've saved…";
+  impressions.loadPosts().then(() => { if (token === detailToken) keepFocus(draw); });
   servicePack(find().base).then(p => { pack = p; if (token === detailToken) keepFocus(draw); }).catch(() => {});
-  load().catch(e => { console.error(e); toast("Some of this sermon couldn't load."); });
+  load().catch(e => { console.error(e); ready = true; if (token === detailToken) keepFocus(draw); toast("Some of this sermon couldn't load."); });
 }
+
+// ---- first impressions ----
+const readingUri = rkey => `at://${DID}/${COLL}/${rkey}`;
+async function readingById(rkey) {
+  const rec = (await loadColls()).find(r => rkeyOf(r.uri) === rkey), info = rec && readingInfo(rec.value?.name, rec.value?.description);
+  return info ? { rkey, ref: info.ref, base: serviceBase(rec.value.name) } : null;
+}
+const impressions = startImpressions({
+  $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
+  today, readingsOf, mySermons, listRecords, call, inLine, readingById,
+  me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
+  sermonFor,
+  // Whoever signed in before Pericopal asked to publish posts has to sign in again to allow it. If
+  // the sign-in can't say, they can try, and a refusal explains itself.
+  mayPost: async () => {
+    try {
+      const { scope } = await session.getTokenInfo(false);
+      return !scope || /site\.standard\.document|transition:generic/.test(scope);
+    } catch (e) { console.warn(e); return true; }
+  },
+  // The text someone is recording first impressions on becomes their text for that service, starting
+  // the sermon if need be. A text they've already picked stays.
+  claimText: (base, ref) => inLine(async () => {
+    await me.cardsReady();
+    const s = sermonFor(base);
+    if (!s) await startSermon(base, ref, true);
+    else if (!s.text) await setText(s, ref);
+  }),
+  passagesFor: async t => useSample ? [{ ref: t.ref, text: sampleRaw(t.ref) }]
+    : t.rkey ? (await loadPassage(t, t.base)).passages
+    : (await getJson(`${ESV_URL}/text?q=${encodeURIComponent(t.ref)}`, { signal: AbortSignal.timeout(15000) })).passages,
+  hasLink: (rkey, url) => linksTo(readingUri(rkey), url).length > 0,
+  addLink: (rkey, url, meta) => inLine(async () => {
+    await me.cardsReady();
+    if (!linksTo(readingUri(rkey), url).length) await addToCollection(await getRecord(readingUri(rkey)), url, meta);
+  }),
+  dropLink: (rkey, url) => inLine(async () => { await me.cardsReady(); await remove(linksTo(readingUri(rkey), url).map(l => l.uri)); })
+});
+const sampleRaw = ref => sampleVerses(ref).map((n, i) => `${i && i % 4 === 0 ? "\n\n" : ""}[${n}] ${SAMPLE[i % SAMPLE.length]}`).join(" ").replace(/ \n\n/g, "\n\n");
 
 // ---- pages ----
 function route() {
   const h = location.hash;
   let m;
-  if ((m = h.match(/^#c\/([a-z0-9]+)$/i))) openCollection(m[1]);
+  if (ADDRESS.test(h)) { renderOpen = null; impressions.show(h, ++detailToken); }
+  else if ((m = h.match(/^#c\/([a-z0-9]+)$/i))) openCollection(m[1]);
   else if ((m = h.match(/^#s\/([a-z0-9]+)$/i))) showSermon(m[1]);
   else if (h === "#mine") showMine();
   else if (h === "#upcoming" || h === "#past") showList(h.slice(1));
@@ -1835,6 +1984,9 @@ function route() {
 }
 // Someone signed in or out: redraw the page they're on, in place.
 function refresh() {
+  impressions.account();
+  // Someone answering questions isn't interrupted; the posting page needs to know who's here.
+  if (ADDRESS.test(location.hash) && !location.hash.endsWith("/post")) return;
   const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
   if (m) openCollection(m[1], true);
   else if (!location.hash && held) openCollection(held.rkey, true);
@@ -1858,7 +2010,7 @@ addEventListener("hashchange", () => {
   openMenu(false);
   route();
 });
-addEventListener("storage", e => { if (e.key === STORE) renderOpen?.(); });
+addEventListener("storage", e => { if (e.key === STORE || e.key === impressions.STORE) renderOpen?.(); });
 
 await startSession();
 route();

@@ -908,9 +908,14 @@ export function impressions(site) {
       return;
     }
     body.append(el("p", "status", "Looking for your publications…"));
-    places().then(list => {
+    Promise.all([places(), site.mayPost()]).then(([list, allowed]) => {
       if (!still()) return;
       body.textContent = "";
+      if (!allowed) {
+        body.append(el("h2", "firef", "Post it on Leaflet"), el("p", null, "You signed in before Pericopal could post for you. Sign in once more to allow it. Your answers stay here."),
+          button("main", "Sign in again", () => { $("handle").value ||= site.me()?.handle || ""; site.askSignIn("Sign in once more to post your first impressions on Leaflet."); }));
+        return;
+      }
       const alone = list.length === 1, set = el("fieldset");
       set.append(el("legend", "firef", alone ? "Post it on Leaflet?" : "Where should it go?"));
       let place = list.find(p => (p.uri || "alone") === store().place) || list[0];
