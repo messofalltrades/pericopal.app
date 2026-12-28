@@ -8,5 +8,10 @@
   "preview_urls": false,
   // Settings made in the Cloudflare dashboard stay as they are when this is deployed again.
   // The key is the secret ESV_API_KEY. It is set there and never written in this repository.
-  "keep_vars": true
+  "keep_vars": true,
+  // For texts people type into First impressions: 10 a minute for one person, 30 for everyone.
+  "ratelimits": [
+    { "name": "TYPED", "namespace_id": "3701", "simple": { "limit": 10, "period": 60 } },
+    { "name": "TYPED_ALL", "namespace_id": "3702", "simple": { "limit": 30, "period": 60 } }
+  ]
 }

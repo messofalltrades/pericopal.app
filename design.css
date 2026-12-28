@@ -34,6 +34,7 @@
   --rail: var(--line);  /* the strip behind the tabs */
   --tab: var(--card);   /* the chosen tab on it */
   --edge: var(--light-blue); /* the bookmark's edge on a solid button; everywhere else it is --blue */
+  --offer: var(--dark-gold); /* behind "Record first impressions"; the words on it are always navy */
 }
 :root, ::backdrop { --shade: rgb(19 26 44 / .6); } /* see-through navy, behind a box that opens */
 
@@ -51,5 +52,6 @@
     --rail: var(--card);
     --tab: var(--line);
     --edge: var(--navy);
+    --offer: var(--light-gold);
   }
 }
