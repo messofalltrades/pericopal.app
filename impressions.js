@@ -551,17 +551,22 @@ export function impressions(site) {
     if (on === of) box.dispatchEvent(new Event("text"));
   }
 
+  // The same links as under the text on the reading's own page.
+  function readOnRow() {
+    const p = el("p", "elsewhere", "Read it on "), at = el("span"), of = on;
+    at.append(...site.readOn(of.entry.ref));
+    p.append(at);
+    site.linksFor(of.target).then(own => { if (own.length) at.replaceChildren(...site.readOn(of.entry.ref, own)); })
+      .catch(e => console.warn("The Logos link can't be loaded right now", e));
+    return p;
+  }
   // The Bible text on the page. With `tap`, tapping a verse underlines it.
   function drawText(into, tap, creditTo = into) {
     into.textContent = "";
     creditTo.textContent = "";
     if (!on.text) {
       into.append(el("p", "status", on.failed || "Loading the text…"));
-      if (on.failed) {
-        const p = el("p", "elsewhere", "Read it on ");
-        p.append(link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(on.entry.ref)}&version=ESV`, true));
-        into.append(p);
-      }
+      if (on.failed) into.append(readOnRow());
       return;
     }
     const marks = new Set(on.entry.marks), seen = new Set(), spans = new Map();
@@ -614,6 +619,7 @@ export function impressions(site) {
     const credit = el("p", "elsewhere", "(ESV) ");
     credit.append(link("www.esv.org", "https://www.esv.org/", true), link("Copyright", "/copyright.html"));
     creditTo.append(credit);
+    if (tap) creditTo.append(readOnRow()); // the finished page keeps their own words near the top instead
   }
   const sampleNote = () => el("p", "sample", "Sample text. The ESV will go here.");
   const whenText = work => { box.ontext = null; if (box.heard) box.removeEventListener("text", box.heard); box.addEventListener("text", box.heard = work); };

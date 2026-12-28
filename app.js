@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=17";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=18";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1076,6 +1076,14 @@ const hostOf = u => (webUrl(u)?.hostname || "").replace(/^www\./, "");
 const isLogos = u => /(^|\.)(ref\.ly|logos\.com)$/.test(hostOf(u));
 const logosLinks = items => items.filter(it => !it.sub && it.savers.includes(DID) && isLogos(it.card.content.url)).reverse();
 const logosOf = items => logosLinks(items)[0]?.card.content.url || null;
+// Where else to read a text. Logos comes from the reading's own links, so it's missing until they load.
+function readOn(ref, own = []) {
+  const logos = logosLinks(own);
+  return [...logos.map(it => {
+    const which = (it.card.content.metadata?.title || "").match(/^(.+?\d) \(/)?.[1];
+    return link(logos.length > 1 && which ? `Logos: ${which}` : "Logos", webUrl(it.card.content.url).href, true);
+  }), link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(ref)}&version=ESV`, true)];
+}
 
 // ---- hidden resources: { urlKey: when }, kept in this browser ----
 // The name is from when these were read and played marks. Keeping it means anything marked then is hidden now.
@@ -1583,14 +1591,7 @@ async function showService(pack, rkey, keep) {
   }
 
   function outside() {
-    const p = $("textLinks");
-    p.textContent = "";
-    const logos = loaded ? logosLinks(loaded.own) : [];
-    logos.forEach(it => {
-      const which = (it.card.content.metadata?.title || "").match(/^(.+?\d) \(/)?.[1];
-      p.append(link(logos.length > 1 && which ? `Logos: ${which}` : "Logos", webUrl(it.card.content.url).href, true));
-    });
-    p.append(link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(r.ref)}&version=ESV`, true));
+    $("textLinks").replaceChildren(...readOn(r.ref, loaded?.own));
   }
 
   async function load() {
@@ -1941,6 +1942,7 @@ async function readingById(rkey) {
 const impressions = startImpressions({
   $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
   today, readingsOf, mySermons, listRecords, call, inLine, readingById,
+  readOn, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
   more: (...set) => set.length ? moreFor = set[0] : moreFor,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
   sermonFor,
