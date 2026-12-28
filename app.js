@@ -528,26 +528,22 @@ function chooseText(sermon) {
   return new Promise(resolve => {
     const box = $("textOptions");
     $("textErr").textContent = "";
-    $("otherText").value = "";
     box.textContent = "";
     box.append(el("p", "status", "Loading the readings…"));
-    $("otherWrap").hidden = true;
     let choices = [], done = false;
     const dialog = $("textDialog");
     const picked = () => box.querySelector("input:checked")?.value;
     const draw = () => {
       box.textContent = "";
-      [...choices, { value: "other", text: "Another text" }].forEach(c => {
+      if (!choices.length) { box.append(el("p", "status", "The readings didn't load. Close this and try again.")); return; }
+      choices.forEach(c => {
         const lab = el("label", "opt"), i = el("input");
         i.type = "radio"; i.name = "text"; i.value = c.value;
-        i.addEventListener("change", () => { $("otherWrap").hidden = picked() !== "other"; $("textErr").textContent = ""; });
+        i.checked = c.ref === sermon.text;
+        i.addEventListener("change", () => { $("textErr").textContent = ""; });
         lab.append(i, el("span", null, c.text));
         box.append(lab);
       });
-      const current = choices.find(c => c.ref === sermon.text);
-      if (sermon.text) box.querySelector(`input[value="${CSS.escape(current ? current.value : "other")}"]`).checked = true;
-      if (sermon.text && !current) $("otherText").value = sermon.text;
-      $("otherWrap").hidden = picked() !== "other";
     };
     readingsOf(sermon.base).then(rs => {
       choices = rs.map(x => ({ value: x.rkey, ref: x.ref, text: x.ref.startsWith(x.label) ? x.ref : `${x.label}: ${x.ref}` }));
@@ -555,14 +551,10 @@ function chooseText(sermon) {
 
     dialog.onclose = () => { done = true; dialog.onclose = null; dialog.commit = null; resolve(dialog.result || null); dialog.result = null; };
     dialog.commit = async () => {
-      const v = picked();
-      if (!v) return fail("textErr", null, "Pick a text first.");
-      const other = $("otherText").value.replace(/\s+/g, " ").trim();
-      if (v === "other" && !other) return fail("textErr", "otherText", "Type your text, such as Romans 8:28-39.");
-      const choice = choices.find(c => c.value === v);
-      const ref = (choice ? choice.ref : other).replace(/ · /g, " ");
+      const choice = choices.find(c => c.value === picked());
+      if (!choice) return fail("textErr", null, "Pick a text first.");
       try {
-        dialog.result = await inLine(() => setText(sermon, ref));
+        dialog.result = await inLine(() => setText(sermon, choice.ref));
         dialog.close();
       } catch (e) {
         console.error(e);
