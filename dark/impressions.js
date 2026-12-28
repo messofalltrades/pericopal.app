@@ -727,12 +727,14 @@ export function impressions(site) {
         say("Copied");
       } catch (e) { console.error(e); toast("That didn't copy. Try Export instead."); }
     }));
-    const exp = button("", "Export", () => {
-      formats.hidden = !formats.hidden;
-      exp.setAttribute("aria-expanded", String(!formats.hidden));
+    const showFormats = open => { formats.hidden = !open; exp.setAttribute("aria-expanded", String(open)); };
+    const exp = button("", "Export", () => showFormats(formats.hidden));
+    showFormats(false);
+    // Going back to the page folds the export choices away. A button in the page waits for its click,
+    // because folding them as it's pressed could move it out from under the pointer.
+    for (const kind of ["focusin", "input", "click"]) body.addEventListener(kind, e => {
+      if (!formats.hidden && (kind === "click" || e.target.matches("textarea"))) showFormats(false);
     });
-    exp.setAttribute("aria-expanded", "false");
-    formats.hidden = true;
     formats.append(el("p", null, "Export as"));
     for (const type of ["docx", "md", "pdf", "txt"]) {
       const b = button("", `.${type}`, ready(async o => {
