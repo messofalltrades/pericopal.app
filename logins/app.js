@@ -464,12 +464,16 @@ async function checkSemble() {
 }
 
 // ---- my sermons: closed Semble collections named "2027-01-17 Epiphany 2 Sermon" ----
+// The collection holds what the person saved for that service. Its description says whether the
+// ribbon is on: "John 1:43-51 · Epiphany 2" when they've marked that text, "Epiphany 2" when not.
+// Nothing else depends on the ribbon, so turning it on, off or to another text changes one line.
 const SERMON = /^(\d{4}-\d{2}-\d{2}) (.+) Sermon$/;
 function asSermon(rec) {
   const m = (rec.value?.name || "").match(SERMON);
   if (!m) return null;
+  const [text, rest] = (rec.value.description || "").split(" · ");
   return { rec, uri: rec.uri, rkey: rkeyOf(rec.uri), date: m[1], day: m[2], base: `${m[1]} ${m[2]}`,
-    ref: (rec.value.description || "").split(" · ")[0].trim() || m[2] };
+    text: rest ? text.trim() : null, label: rest ? text.trim() : m[2] };
 }
 const mySermons = () => me ? [...me.colls.values()].map(asSermon).filter(Boolean) : [];
 const sermonFor = base => base ? mySermons().filter(s => s.base === base)
@@ -535,9 +539,9 @@ function chooseText(sermon) {
         lab.append(i, el("span", null, c.text));
         box.append(lab);
       });
-      const current = choices.find(c => c.ref === sermon.ref);
-      box.querySelector(`input[value="${CSS.escape(current ? current.value : "other")}"]`).checked = true;
-      if (!current) $("otherText").value = sermon.ref;
+      const current = choices.find(c => c.ref === sermon.text);
+      if (sermon.text) box.querySelector(`input[value="${CSS.escape(current ? current.value : "other")}"]`).checked = true;
+      if (sermon.text && !current) $("otherText").value = sermon.text;
       $("otherWrap").hidden = picked() !== "other";
     };
     readingsOf(sermon.base).then(rs => {
@@ -553,7 +557,7 @@ function chooseText(sermon) {
       const choice = choices.find(c => c.value === v);
       const ref = (choice ? choice.ref : other).replace(/ · /g, " ");
       try {
-        dialog.result = await changeText(sermon, ref, choice);
+        dialog.result = await inLine(() => setText(sermon, ref));
         dialog.close();
       } catch (e) {
         console.error(e);
@@ -566,87 +570,74 @@ function chooseText(sermon) {
 }
 onSubmit("textDialog", "textGo", "Saving…", () => $("textDialog").commit?.());
 
-// Saving, recommending or adding something marks its text as the one they're preaching, which
-// puts it in My sermons. If the service is marked already, that sermon is used as it is.
-const starting = {}; // so two quick taps can't start two sermons
+// Saving, recommending or adding something puts it in the person's sermon for that service,
+// starting one if need be. It doesn't touch the ribbon.
 async function ensureSermon(ctx) {
   await me.cardsReady();
   const have = sermonFor(ctx.base);
   if (have) return have;
-  starting[ctx.base] ||= startSermon(ctx.base, ctx.title, { value: ctx.rkey }).finally(() => { delete starting[ctx.base]; });
-  const sermon = await starting[ctx.base];
-  toast(`${sermon.ref} is now in My sermons.`);
+  const sermon = await startSermon(ctx.base, null);
+  toast(`Saved. It's in My sermons under ${sermon.day}.`);
   return sermon;
 }
 async function saveTo(sermon, it) {
   const url = it.card.content.url;
   if (!savedLinks(sermon, url).length) await addToCollection(sermon.rec, url, it.card.content.metadata, it.ref);
 }
-
-// Taking the ribbon off, or deleting the sermon from its own page, is the same thing.
-async function unmark(sermon, after) {
-  await me.cardsReady();
-  const n = savedCount(sermon);
-  const go = async () => {
-    try {
-      await remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
-      after?.();
-      setTimeout(() => toast(`${sermon.ref} is out of My sermons.`), 50);
-    } catch (e) { console.error(e); if (!e.told) toast("That didn't save. Please try again."); }
-  };
-  if (!n) return go();
-  sure(`Take ${sermon.ref} out of My sermons?`, `The ${plural(n, "resource")} you saved for it will come out too. ` +
-    `${n === 1 ? "It stays" : "They stay"} in your Semble library, and anything you recommended or added for others stays up.`, "Take it out", go);
-}
-async function tapRibbon(reading, base) {
-  if (!me) return askSignIn("Sign in to mark the text you're preaching.");
-  const s = sermonFor(base);
-  if (s?.ref === reading.ref) return unmark(s, () => redraw("ribbon"));
-  await tap("ribbon", async () => {
-    await me.cardsReady();
-    if (s) { await changeText(s, reading.ref, { value: reading.rkey }); toast(`Your text is now ${reading.ref}.`); }
-    else await ensureSermon({ base, title: reading.ref, rkey: reading.rkey });
-  });
-}
-
-async function startSermon(base, ref, choice) {
+const describe = (text, day) => (text ? `${text} · ${day}` : day).slice(0, 500);
+async function startSermon(base, text) {
   const at = now();
   const rec = await create(COLL, {
-    name: `${base} Sermon`.slice(0, 100), description: `${ref} · ${dayOf(base)}`.slice(0, 500),
+    name: `${base} Sermon`.slice(0, 100), description: describe(text, dayOf(base)),
     accessType: "CLOSED", collaborators: [], createdAt: at, updatedAt: at
   });
-  if (choice) {
-    // The reading's own Pericopal collection goes in first. The sermon stands without it.
-    try { await addReading(rec, choice.value); } catch (e) { if (e.told) throw e; console.warn(e); }
-  }
-  $("live").textContent = `Started your sermon on ${ref}`;
+  // Pericopal's collection for the service goes in first, so the sermon leads back to the
+  // readings on Semble, and the index can count what people use. The sermon stands without it.
+  try {
+    const pack = (await servicePack(base)).rec;
+    await addToCollection(rec, collUrl(rkeyOf(pack.uri)), { title: pack.value.name, description: pack.value.description, siteName: "Semble" });
+  } catch (e) { if (e.told) throw e; console.warn(e); }
   return asSermon(rec);
 }
-async function addReading(collRec, rkey) {
-  const sub = await subFor(rkey);
-  return addToCollection(collRec, collUrl(rkey), { title: sub.name, description: sub.desc, siteName: "Semble" });
+async function setText(sermon, text) {
+  return asSermon(await put(COLL, sermon.uri, sermon.rec.cid, { ...sermon.rec.value, description: describe(text, sermon.day), updatedAt: now() }));
 }
-async function changeText(sermon, ref, choice) {
-  const value = { ...sermon.rec.value, description: `${ref} · ${sermon.day}`.slice(0, 500), updatedAt: now() };
-  const rec = await put(COLL, sermon.uri, sermon.rec.cid, value);
-  const old = linksIn(sermon.uri).filter(l => {
-    const m = (me.cards.get(l.value.card?.uri)?.value?.content?.url || "").match(SEMBLE_COLL);
-    return m && m[1] !== choice?.value;
-  }).map(l => l.uri);
-  if (choice && !savedLinks(asSermon(rec), collUrl(choice.value)).length) await addReading(rec, choice.value);
-  if (old.length) await remove(old);
-  $("live").textContent = `Your text is now ${ref}`;
-  return asSermon(rec);
+const removeSermon = sermon => remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
+
+// The ribbon: on, off, or moved to this text. Whatever is saved stays saved either way. A sermon
+// with no ribbon and nothing in it has nothing to keep, so it isn't left behind in their account.
+async function tapRibbon(reading, base) {
+  if (!me) return askSignIn("Sign in to mark the text you're preaching.");
+  await tap("ribbon", async () => {
+    await me.cardsReady();
+    const s = sermonFor(base), off = s?.text === reading.ref, n = s ? savedCount(s) : 0;
+    if (!s) await startSermon(base, reading.ref);
+    else if (off && !n) await removeSermon(s);
+    else await setText(s, off ? null : reading.ref);
+    toast(!off ? `${reading.ref} is your text. Pericopal will open here.`
+      : n ? `Ribbon off. What you saved is still in My sermons.` : "Ribbon off.");
+  });
 }
 
 // ---- things a tap does ----
 const busy = new Set();
-// Runs one tap at a time per button, redraws, and puts keyboard focus back on it.
+// Changes to the person's account go one after another, each starting from what the last one
+// left, so quick taps can't cross.
+let line = Promise.resolve();
+function inLine(work) {
+  const mine = line.then(() => {
+    if (!me) throw Object.assign(new Error("Signed out"), { told: true });
+    return work();
+  });
+  line = mine.catch(() => {});
+  return mine;
+}
+// Runs a tap in its turn, redraws, and puts keyboard focus back on its button.
 async function tap(key, work) {
   if (busy.has(key)) return;
   busy.add(key);
   redraw(key);
-  try { await work(); }
+  try { await inLine(work); }
   catch (e) { console.error(e); if (!e.told) toast("That didn't save. Check your connection and try again."); }
   finally { busy.delete(key); redraw(key); }
 }
@@ -664,10 +655,11 @@ async function toggleSave(it, ctx) {
     const have = savedLinks(sermon, url).map(l => l.uri);
     if (have.length) {
       await remove(have);
+      if (!ctx.sermon && !sermon.text && !savedCount(sermon)) await removeSermon(sermon);
       $("live").textContent = "Removed from your sermon";
     } else {
       await saveTo(sermon, it);
-      $("live").textContent = `Saved to your sermon on ${sermon.ref}`;
+      $("live").textContent = `Saved to your sermon for ${sermon.day}`;
     }
   });
 }
@@ -711,13 +703,14 @@ async function loadRecs(logos) {
 }
 
 // What other people preaching this service have saved to their sermons: address -> accounts.
-// A sermon holds Pericopal's collection for its text, so the index can find sermons by that.
+// A sermon holds Pericopal's collection for the service, so the index can find sermons by that.
 const settled = async list => (await Promise.allSettled(list)).filter(x => x.status === "fulfilled").map(x => x.value);
 const didOf = uri => uri.split("/")[2];
-async function loadUses(readings, base) {
+async function loadUses(pack) {
+  const { base } = pack;
   const hidden = await hiddenPromise, out = new Map(), sermons = new Set();
   if (!hidden) return out;
-  const cards = (await settled(readings.map(r => backlinks(collUrl(r.rkey), CARD, ".content.url")))).flat()
+  const cards = (await backlinks(collUrl(rkeyOf(pack.rec.uri)), CARD, ".content.url"))
     .filter(u => didOf(u) !== DID && !hidden.accounts.has(didOf(u)));
   await settled(cards.slice(0, 100).map(async u => {
     const own = (await backlinks(u, LINK, ".card.uri")).filter(l => didOf(l) === didOf(u));
@@ -812,18 +805,20 @@ onSubmit("addDialog", "addGo", "Adding…", async () => {
   meta = { ...meta, title };
   let note = "Added.";
   try {
+    await inLine(async () => {
     if (!ctx.justMine) await addToCollection(await getRecord(ctx.uri), url, meta);
     if (ctx.base) {
       try {
         const sermon = await ensureSermon(ctx);
         if (!savedLinks(sermon, url).length) await addToCollection(sermon.rec, url, meta);
-        note = ctx.justMine ? `Added to your sermon on ${sermon.ref}.` : `Added, and saved to your sermon on ${sermon.ref}.`;
+        note = ctx.justMine ? `Added to your sermon for ${sermon.day}.` : `Added, and saved to your sermon for ${sermon.day}.`;
       } catch (e) {
         if (e.told || ctx.justMine) throw e;
         console.error(e);
         note = "Added, but it didn't save to your sermon.";
       }
     }
+    });
   } catch (e) {
     console.error(e);
     if (e.told) { $("addDialog").close(); return; }
@@ -927,7 +922,7 @@ function renderPacks(items) {
     a.append(el("p", "site", fmtService(date)), el("p", "title", dayOf(base)));
     const refs = cleanDesc(rec.value.description).match(/Readings: (.*?)\.?$/)?.[1];
     if (refs) a.append(el("p", "desc", refs));
-    if (s) a.append(el("p", "meta", `You're preaching ${s.ref}`));
+    if (s?.text) a.append(el("p", "meta", `You're preaching ${s.text}`));
     li.append(a);
     list.append(li);
   }
@@ -1158,15 +1153,17 @@ function linkRow(it, done, ctx) {
 
   // Who added it, how many use it, and who recommends it, on one line.
   const note = el("span", "note"), say = text => note.append(note.childNodes.length ? ` · ${text}` : text);
-  const savers = ctx.sermon || it.mixed ? [] : it.savers.filter(d => d !== DID);
-  if (savers.length) { say(it.adder === DID ? "Also saved by " : "Added by "); byline(note, savers); }
-  const uses = others(ctx.uses, key).length;
-  if (uses) say(`Used in ${plural(uses + (iUse(it, ctx.base) ? 1 : 0), "sermon")}`);
   const canRecommend = ctx.logos && !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
   const mine = canRecommend && myRecs(c.url, ctx.logos).length > 0;
-  const fans = canRecommend ? others(ctx.recs, key) : [];
-  if (mine) fans.unshift(me.did);
-  if (fans.length) { say("Recommended by "); byline(note, fans); }
+  // Putting a link in the reading's collection again, as people can on Semble, says the same
+  // thing as Recommend, so both show as recommending it.
+  const again = ctx.sermon || it.mixed ? [] : it.savers.filter(d => d !== DID);
+  const fans = new Set([...(mine ? [me.did] : []), ...again, ...(canRecommend ? others(ctx.recs, key) : [])]);
+  fans.delete(it.adder);
+  if (again.includes(it.adder)) { say("Added by "); byline(note, [it.adder]); }
+  const uses = others(ctx.uses, key).length;
+  if (uses) say(`Used in ${plural(uses + (iUse(it, ctx.base) ? 1 : 0), "sermon")}`);
+  if (fans.size) { say("Recommended by "); byline(note, [...fans]); }
   if (note.childNodes.length) main.append(note);
   a.append(main);
 
@@ -1185,12 +1182,12 @@ function linkRow(it, done, ctx) {
 
   if (open) {
     const row = el("div", "acts");
-    row.append(actButton("mark", it, done, done ? "Move back to the list" : av ? "Mark played" : "Mark read", title, () => {
+    row.append(actButton("mark", it, done, `Mark as ${done ? "un" : ""}${av ? "played" : "read"}`, title, () => {
       const at = [...li.parentNode.children].indexOf(li);
       moreFor = null;
       setMark(markKey(it), !done);
       renderOpen?.();
-      $("live").textContent = done ? "Moved back to the list" : "Moved to Done";
+      $("live").textContent = `Marked as ${done ? "un" : ""}${av ? "played" : "read"}`;
       const rows = [...document.querySelectorAll(".res")].filter(x => !x.closest("[hidden]"));
       rows[Math.min(at, rows.length - 1)]?.querySelector('[data-key^="more:"]')?.focus({ preventScroll: true });
     }));
@@ -1245,9 +1242,51 @@ function section(title, nodes) {
 }
 
 // ---- the Bible text ----
-// Until the ESV is connected, this shows sample lines, one for each verse of the reading, in
-// the typeface and at roughly the length the real passage will have. When it is connected,
-// Crossway's terms ask for "(ESV)", the copyright notice and a link to esv.org with the text.
+// The ESV comes from Crossway through a small Cloudflare Worker (esv-worker in this repository)
+// that holds the key and answers only for Pericopal's own readings. Nothing is stored: a passage
+// stays in memory while its service is open. Crossway's terms bar AI systems from reading the
+// text, so anyone checking this page with one should add ?sample to the address.
+const ESV_URL = ""; // the Worker's address, such as https://pericopal-esv.example.workers.dev
+const useSample = !ESV_URL || new URLSearchParams(location.search).has("sample");
+let passages = { base: null, got: new Map() };
+function loadPassage(reading, base) {
+  if (passages.base !== base) passages = { base, got: new Map() };
+  const { got } = passages;
+  if (!got.has(reading.rkey)) {
+    got.set(reading.rkey, getJson(`${ESV_URL}/${reading.rkey}`, { signal: AbortSignal.timeout(15000) }));
+    got.get(reading.rkey).catch(() => got.delete(reading.rkey));
+  }
+  return got.get(reading.rkey);
+}
+// Crossway's plain text: a blank line between paragraphs, "[41]" before a verse, and lines of
+// poetry each on their own line, set in by four spaces a level. Every word is kept as sent.
+function drawPassage({ passages }) {
+  const frag = document.createDocumentFragment();
+  const verse = (node, text) => text.split(/\[(\d+(?::\d+)?)\]\s*/).forEach((x, i) => {
+    if (i % 2) node.append(el("sup", null, `${x}\u00a0`)); else if (x) node.append(x);
+  });
+  for (const { ref, text } of passages) {
+    if (passages.length > 1) frag.append(el("h3", "piece", ref));
+    for (const block of text.replace(/\r/g, "").split(/\n[ \t]*\n/)) {
+      const lines = block.split("\n").filter(l => l.trim());
+      if (!lines.length) continue;
+      const depth = lines.map(l => l.match(/^ */)[0].length), poem = lines.length > 1 || depth[0] >= 4;
+      const p = el("p", poem ? "poem" : null);
+      if (!poem) verse(p, lines[0].trim());
+      else lines.forEach((l, i) => {
+        const row = el("span", "l");
+        row.style.setProperty("--in", Math.min(3, Math.max(0, Math.round(depth[i] / 4) - 1)));
+        verse(row, l.trim());
+        p.append(row, " ");
+      });
+      frag.append(p);
+    }
+  }
+  return frag;
+}
+
+// Until the Worker is connected, sample lines, one for each verse of the reading, in the
+// typeface and at roughly the length the real passage will have.
 const SAMPLE = [
   "This is sample text, set in the typeface the passage will use, so you can judge its size and spacing on your own phone.",
   "Each numbered line stands in for one verse of this reading, which makes the page about as long as it will really be.",
@@ -1271,7 +1310,7 @@ function samplePassage(ref) {
   let p = null;
   sampleVerses(ref).forEach((n, i) => {
     if (i % 4 === 0) { p = el("p"); frag.append(p); }
-    p.append(el("sup", null, String(n)), SAMPLE[i % SAMPLE.length] + " ");
+    p.append(el("sup", null, `${n}\u00a0`), SAMPLE[i % SAMPLE.length] + " ");
   });
   return frag;
 }
@@ -1312,8 +1351,8 @@ function showOnly(id, nav) {
   }
 }
 
-// The page with no address of its own opens on the next service the person has marked as
-// theirs, or on the coming Sunday.
+// The page with no address of its own opens on the next service where the person has put the
+// ribbon, or on the coming Sunday.
 function showDefault() {
   const token = ++detailToken;
   renderOpen = null;
@@ -1328,7 +1367,7 @@ async function openDefault(token) {
     const packs = await loadPacks();
     if (token !== detailToken) return;
     const ahead = packs.filter(p => isAhead(p.date));
-    const marked = ahead.find(p => sermonFor(p.base));
+    const marked = ahead.find(p => sermonFor(p.base)?.text); // only the ribbon counts, not what's saved
     const pack = marked || ahead.find(p => isSunday(p.date)) || ahead[0] || packs[packs.length - 1];
     if (!pack) { serviceStatus("Nothing here yet. The next services are built on Tuesday."); return; }
     showService(pack);
@@ -1377,12 +1416,12 @@ async function showService(pack, rkey, keep) {
   if (!readings.length) { showDetail(rkeyOf(pack.rec.uri)); return; }
   // The reading asked for, then the text they're preaching, then the Gospel.
   const sermon = sermonFor(base);
-  let r = readings.find(x => x.rkey === rkey) || (sermon && readings.find(x => x.ref === sermon.ref)) ||
+  let r = readings.find(x => x.rkey === rkey) || (sermon && readings.find(x => x.ref === sermon.text)) ||
     readings.find(x => x.code === "Go") || readings[0];
   if (held?.base !== base) moreFor = null;
   hold(pack, r.rkey);
   let ctx, loaded, failed;
-  const usesReady = loadUses(readings, base).catch(e => { console.warn("Use counts can't be loaded right now", e); return new Map(); });
+  const usesReady = loadUses(pack).catch(e => { console.warn("Use counts can't be loaded right now", e); return new Map(); });
 
   function top() {
     document.title = `${r.ref} · Pericopal`;
@@ -1391,7 +1430,7 @@ async function showService(pack, rkey, keep) {
     const s = sermonFor(base), at = $("preach");
     at.textContent = "";
     if (s) at.append(link("Open my sermon", `#s/${s.rkey}`));
-    const on = s?.ref === r.ref, ribbon = $("ribbon");
+    const on = s?.text === r.ref, ribbon = $("ribbon");
     ribbon.setAttribute("aria-pressed", String(on));
     ribbon.setAttribute("aria-label", `My text: ${r.ref}`);
     ribbon.toggleAttribute("aria-busy", busy.has("ribbon"));
@@ -1403,7 +1442,7 @@ async function showService(pack, rkey, keep) {
       b.type = "button";
       b.dataset.key = `reading:${x.rkey}`;
       b.setAttribute("aria-pressed", String(x === r));
-      const mine = s?.ref === x.ref;
+      const mine = s?.text === x.ref;
       if (mine) b.insertAdjacentHTML("beforeend", RIBBON);
       b.setAttribute("aria-label", `${x.label}${x.alt ? ", alternate" : ""}: ${x.ref}${mine ? ", your text" : ""}`);
       b.addEventListener("click", () => {
@@ -1486,15 +1525,29 @@ async function showService(pack, rkey, keep) {
   }
   const draw = () => { top(); outside(); resources(); };
 
+  function showText(still) {
+    const box = $("passageText"), put = node => { box.textContent = ""; box.append(node); foldText(); };
+    $("sampleNote").hidden = !useSample;
+    $("credit").hidden = true;
+    if (useSample) { put(samplePassage(r.ref)); return; }
+    put(el("p", "status", "Loading the text…"));
+    loadPassage(r, base).then(got => {
+      if (!still()) return;
+      put(drawPassage(got));
+      $("credit").hidden = false;
+    }, e => {
+      console.error(e);
+      if (still()) put(el("p", "status", "The text can't be loaded right now. You can still read it at the links below."));
+    });
+  }
+
   // Opens one reading: what's known at once, then its resources as they arrive.
   async function start() {
     const mineCtx = ctx = { base, rkey: r.rkey, uri: r.uri, title: r.ref, logos: null, recs: null, uses: null, order: null, saved: ctx?.saved || [], canRemove: true,
       keys: () => new Set((loaded?.own || []).map(markKey)) };
     const still = () => live() && ctx === mineCtx;
     loaded = null; failed = false;
-    $("passageText").textContent = "";
-    $("passageText").append(samplePassage(r.ref));
-    foldText();
+    showText(still);
     draw();
     try {
       const [got] = await Promise.all([load(), loadSaved(mineCtx).catch(e => console.warn(e))]);
@@ -1618,15 +1671,16 @@ function showMine() {
     if (!all.length) {
       body.append(el("p", "status", "No sermons yet."));
       const p = el("p");
-      p.append(link("Choose a service", "#upcoming"), ", then tap the ribbon beside your text. Saving a resource does it for you.");
+      p.append(link("Choose a service", "#upcoming"), ", then tap the ribbon beside your text or save a resource.");
       body.append(p);
       return;
     }
     const card = s => {
       const li = el("li"), a = el("a");
       a.href = `#s/${s.rkey}`;
-      a.append(el("p", "title", s.ref), el("p", "desc", `${s.day} · ${fmtService(s.date)}`),
+      a.append(el("p", "title", s.label), el("p", "desc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)),
         el("p", "meta", savedCount(s) ? `${savedCount(s)} saved` : "Nothing saved yet"));
+      if (s.text) a.insertAdjacentHTML("beforeend", RIBBON);
       li.append(a);
       return li;
     };
@@ -1662,19 +1716,28 @@ async function showSermon(rkey) {
   const draw = () => {
     const s = find();
     if (!s) return;
-    $("mineTitle").textContent = s.ref;
-    document.title = `${s.ref} · Pericopal`;
+    $("mineTitle").textContent = s.label;
+    document.title = `${s.label} · Pericopal`;
     body.textContent = "";
     const row = el("div", "row addrow");
-    const change = button("", "Change text", async () => { await chooseText(find()); await load(); });
-    row.append(change, button("quiet", "Delete sermon", () => unmark(find(), () => { location.hash = "#mine"; })));
-    body.append(el("p", "cdesc", `${s.day} · ${fmtService(s.date)}`), row);
-    const subs = items.filter(i => i.sub), saved = items.filter(i => !i.sub);
-    const cards = subs.map(i => collectionCard(i.sub));
+    const change = button("", s.text ? "Change text" : "Choose text", async () => { await chooseText(find()); await load(); });
+    row.append(change, button("quiet", "Delete sermon", () => {
+      const n = savedCount(s);
+      sure("Delete this sermon?", n ? `The ${plural(n, "resource")} you saved for it will come out of My sermons. ${n === 1 ? "It stays" : "They stay"} in your Semble library.`
+        : "It comes out of My sermons.", "Delete sermon", async () => {
+        try {
+          await inLine(() => removeSermon(find()));
+          location.hash = "#mine";
+          setTimeout(() => toast("Sermon deleted."), 50);
+        } catch (e) { console.error(e); if (!e.told) toast("That didn't delete. Please try again."); }
+      });
+    }));
+    body.append(el("p", "cdesc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)), row);
+    const saved = items.filter(i => !i.sub), cards = [];
     if (pack) {
       const li = el("li"), a = el("a");
       a.href = `#c/${rkeyOf(pack.rec.uri)}`;
-      a.append(el("p", "site", "Service"), el("p", "title", s.day), el("p", "meta open", "Open the service →"));
+      a.append(el("p", "site", "Service"), el("p", "title", s.day), el("p", "meta open", "Open the text and its resources →"));
       li.append(a);
       cards.push(li);
     }
@@ -1691,8 +1754,8 @@ async function showSermon(rkey) {
     items = await sermonItems(s);
     if (token !== detailToken) return;
     keepFocus(draw);
-    const sub = items.find(i => i.sub)?.sub;
-    const logos = sub ? logosOf((await loadItems(`at://${DID}/${COLL}/${sub.rkey}`)).items) : null;
+    const reading = (await readingsOf(s.base)).find(x => x.ref === s.text);
+    const logos = reading ? logosOf((await loadItems(reading.uri)).items) : null;
     if (token !== detailToken || logos === ctx.logos) return;
     ctx.logos = logos;
     keepFocus(draw);

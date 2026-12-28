@@ -1,0 +1,11 @@
+{
+  // The ESV text for pericopal.app. See README.md.
+  "name": "pericopal-esv",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Settings made in the Cloudflare dashboard stay as they are when this is deployed again.
+  // The key is the secret ESV_API_KEY. It is set there and never written in this repository.
+  "keep_vars": true
+}

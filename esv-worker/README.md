@@ -1,0 +1,8 @@
+# ESV text for pericopal.app
+
+A small Cloudflare Worker. It holds Crossway's API key and returns the ESV text for Pericopal's own readings.
+
+- Cloudflare builds it from this folder whenever the repository changes.
+- The key is the secret `ESV_API_KEY`, set in the Worker's settings in Cloudflare. Never put it in this repository.
+- Open the Worker's address in a browser to check that the key works. That page shows no Bible text.
+- Crossway doesn't allow AI systems to read the ESV text. When an AI tool works on the site, use `pericopal.app/logins/?sample`, which shows sample lines instead.
