@@ -464,16 +464,21 @@ async function checkSemble() {
 }
 
 // ---- my sermons: closed Semble collections named "2027-01-17 Epiphany 2 Sermon" ----
-// The collection holds what the person saved for that service. Its description says whether the
-// ribbon is on: "John 1:43-51 · Epiphany 2" when they've marked that text, "Epiphany 2" when not.
-// Nothing else depends on the ribbon, so turning it on, off or to another text changes one line.
+// The collection holds what the person saved for that service. Its description is the only
+// record of the ribbon:
+//   "Epiphany 2 · John 1:43-51"  on, because they saved something from that text
+//   "John 1:43-51 · Epiphany 2"  on, because they tapped it or picked the text
+//   "Epiphany 2"                 off, because they turned it off
+// So the ribbon turns on, off or to another text by changing one line, and nothing saved moves.
 const SERMON = /^(\d{4}-\d{2}-\d{2}) (.+) Sermon$/;
+const describe = (day, text, tapped) => (!text ? day : tapped ? `${text} · ${day}` : `${day} · ${text}`).slice(0, 500);
 function asSermon(rec) {
   const m = (rec.value?.name || "").match(SERMON);
   if (!m) return null;
-  const [text, rest] = (rec.value.description || "").split(" · ");
-  return { rec, uri: rec.uri, rkey: rkeyOf(rec.uri), date: m[1], day: m[2], base: `${m[1]} ${m[2]}`,
-    text: rest ? text.trim() : null, label: rest ? text.trim() : m[2] };
+  const day = m[2], said = rec.value.description || "", bySaving = said.startsWith(`${day} · `);
+  const text = (bySaving ? said.slice(day.length + 3) : said.includes(" · ") ? said.split(" · ")[0] : "").trim() || null;
+  return { rec, uri: rec.uri, rkey: rkeyOf(rec.uri), date: m[1], day, base: `${m[1]} ${day}`,
+    text, tapped: !!text && !bySaving, label: text || day };
 }
 const mySermons = () => me ? [...me.colls.values()].map(asSermon).filter(Boolean) : [];
 const sermonFor = base => base ? mySermons().filter(s => s.base === base)
@@ -571,24 +576,24 @@ function chooseText(sermon) {
 onSubmit("textDialog", "textGo", "Saving…", () => $("textDialog").commit?.());
 
 // Saving, recommending or adding something puts it in the person's sermon for that service,
-// starting one if need be. It doesn't touch the ribbon.
+// starting one if need be. Starting one also turns the ribbon on for the text they saved from.
+// After that only the person moves it, so if they turn it off, it stays off.
 async function ensureSermon(ctx) {
   await me.cardsReady();
   const have = sermonFor(ctx.base);
   if (have) return have;
-  const sermon = await startSermon(ctx.base, null);
-  toast(`Saved. It's in My sermons under ${sermon.day}.`);
+  const sermon = await startSermon(ctx.base, ctx.title, false);
+  toast(`Saved to My sermons. ${sermon.text} is marked as your text.`);
   return sermon;
 }
 async function saveTo(sermon, it) {
   const url = it.card.content.url;
   if (!savedLinks(sermon, url).length) await addToCollection(sermon.rec, url, it.card.content.metadata, it.ref);
 }
-const describe = (text, day) => (text ? `${text} · ${day}` : day).slice(0, 500);
-async function startSermon(base, text) {
+async function startSermon(base, text, tapped) {
   const at = now();
   const rec = await create(COLL, {
-    name: `${base} Sermon`.slice(0, 100), description: describe(text, dayOf(base)),
+    name: `${base} Sermon`.slice(0, 100), description: describe(dayOf(base), text, tapped),
     accessType: "CLOSED", collaborators: [], createdAt: at, updatedAt: at
   });
   // Pericopal's collection for the service goes in first, so the sermon leads back to the
@@ -599,8 +604,9 @@ async function startSermon(base, text) {
   } catch (e) { if (e.told) throw e; console.warn(e); }
   return asSermon(rec);
 }
+// The person's own choice, so it counts as tapped.
 async function setText(sermon, text) {
-  return asSermon(await put(COLL, sermon.uri, sermon.rec.cid, { ...sermon.rec.value, description: describe(text, sermon.day), updatedAt: now() }));
+  return asSermon(await put(COLL, sermon.uri, sermon.rec.cid, { ...sermon.rec.value, description: describe(sermon.day, text, true), updatedAt: now() }));
 }
 const removeSermon = sermon => remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
 
@@ -611,7 +617,7 @@ async function tapRibbon(reading, base) {
   await tap("ribbon", async () => {
     await me.cardsReady();
     const s = sermonFor(base), off = s?.text === reading.ref, n = s ? savedCount(s) : 0;
-    if (!s) await startSermon(base, reading.ref);
+    if (!s) await startSermon(base, reading.ref, true);
     else if (off && !n) await removeSermon(s);
     else await setText(s, off ? null : reading.ref);
     toast(!off ? `${reading.ref} is your text. Pericopal will open here.`
@@ -655,7 +661,8 @@ async function toggleSave(it, ctx) {
     const have = savedLinks(sermon, url).map(l => l.uri);
     if (have.length) {
       await remove(have);
-      if (!ctx.sermon && !sermon.text && !savedCount(sermon)) await removeSermon(sermon);
+      // Taking back the only save takes back the sermon it started, unless they tapped the ribbon.
+      if (!ctx.sermon && !sermon.tapped && !savedCount(sermon)) await removeSermon(sermon);
       $("live").textContent = "Removed from your sermon";
     } else {
       await saveTo(sermon, it);
@@ -1351,8 +1358,9 @@ function showOnly(id, nav) {
   }
 }
 
-// The page with no address of its own opens on the next service where the person has put the
-// ribbon, or on the coming Sunday.
+// The page with no address of its own opens on the next service where the person has tapped the
+// ribbon, or on the coming Sunday. A ribbon that came on from saving doesn't count, so saving
+// something for a later week doesn't move them off this one.
 function showDefault() {
   const token = ++detailToken;
   renderOpen = null;
@@ -1367,7 +1375,7 @@ async function openDefault(token) {
     const packs = await loadPacks();
     if (token !== detailToken) return;
     const ahead = packs.filter(p => isAhead(p.date));
-    const marked = ahead.find(p => sermonFor(p.base)?.text); // only the ribbon counts, not what's saved
+    const marked = ahead.find(p => sermonFor(p.base)?.tapped);
     const pack = marked || ahead.find(p => isSunday(p.date)) || ahead[0] || packs[packs.length - 1];
     if (!pack) { serviceStatus("Nothing here yet. The next services are built on Tuesday."); return; }
     showService(pack);
@@ -1671,7 +1679,7 @@ function showMine() {
     if (!all.length) {
       body.append(el("p", "status", "No sermons yet."));
       const p = el("p");
-      p.append(link("Choose a service", "#upcoming"), ", then tap the ribbon beside your text or save a resource.");
+      p.append(link("Choose a service", "#upcoming"), ", then save a resource or tap the ribbon beside your text.");
       body.append(p);
       return;
     }
