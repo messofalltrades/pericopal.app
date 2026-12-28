@@ -5,7 +5,8 @@
 
 const STORE = "pericopal-impressions";
 const DOC = "site.standard.document", PUB = "site.standard.publication";
-const HEADS = ["First impressions", "Questions about the text"];
+const GROUPS = ["First impressions", "Questions about the text"]; // above each question
+const HEADS = ["My First Impressions", "Questions About the Text"]; // on the finished page
 // From Joel's First Impressions for Biblical Reading. The first five go under the first heading.
 export const QUESTIONS = [
   "What main ideas remain in your mind after hearing the text out loud?",
@@ -247,7 +248,7 @@ export function impressions(site) {
     const ul = el("ul", "rows"), li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
     a.href = addressOf(e, "page");
     src.append(el("b", null, "Pericopal"), e.post ? " · Posted on Leaflet" : " · Tap to read or edit");
-    main.append(el("span", "title", "My first impressions"), src);
+    main.append(el("span", "title", "My First Impressions"), src);
     a.append(main, svg(forward));
     li.append(a);
     ul.append(li);
@@ -566,7 +567,7 @@ export function impressions(site) {
     const keep = () => { if ((entry.answers[entry.at] || "") !== a.value) save({ answers: { ...entry.answers, [entry.at]: a.value } }); };
     const draw = () => {
       const i = entry.at;
-      count.textContent = `${HEADS[groupOf(i)]} · ${i + 1} of 9`;
+      count.textContent = `${GROUPS[groupOf(i)]} · ${i + 1} of 9`;
       q.textContent = QUESTIONS[i];
       a.value = entry.answers[i] || "";
       prev.hidden = i === 0;
