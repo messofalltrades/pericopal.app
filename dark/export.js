@@ -30,7 +30,7 @@ export function docx(o, credit) {
   const run = (t, props) => t ? `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}<w:t xml:space="preserve">${xml(t)}</w:t></w:r>` : "";
   const p = (style, inner) => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}${inner}</w:p>`;
   const bit = b => (b.n ? run(`${b.n}\u00a0`, '<w:vertAlign w:val="superscript"/>') : "") + run(b.text, o.marks.has(b.v) ? '<w:u w:val="thick" w:color="C9A23A"/>' : "");
-  let body = p("Title", run(o.title));
+  let body = p("Title", run(o.title)) + (o.by ? p("Subtitle", run(`By ${o.by}`)) : "");
   for (const t of o.text) {
     if (o.text.length > 1) body += p("BibleText", run(t.ref, "<w:b/>"));
     for (const b of t.blocks) body += p("BibleText", b.lines.map((l, i) => (i ? "<w:r><w:br/></w:r>" : "") + run("\u2003".repeat(l.depth)) + l.bits.map(bit).join(run(" "))).join(""));
@@ -51,6 +51,7 @@ export function docx(o, credit) {
     "word/_rels/document.xml.rels": `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://www.esv.org/" TargetMode="External"/></Relationships>`,
     "word/styles.xml": `${head}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>${size(12)}<w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>`
       + style("Title", "Title", '<w:spacing w:after="200" w:line="240" w:lineRule="auto"/>', `<w:b/>${size(20)}`, next)
+      + style("Subtitle", "Subtitle", '<w:spacing w:after="240"/>', `<w:color w:val="5C574E"/>${size(12)}`, next)
       + style("Heading1", "heading 1", '<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="C9A23A"/></w:pBdr><w:spacing w:before="360" w:after="200"/><w:outlineLvl w:val="0"/>', `<w:b/>${size(16)}`, next)
       + style("Heading2", "heading 2", '<w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/>', `<w:b/>${size(12)}`, next)
       + style("BibleText", "Bible Text", '<w:spacing w:after="160" w:line="300" w:lineRule="auto"/><w:ind w:left="360" w:right="360"/>', `<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:cs="Georgia"/>${size(12)}`)
@@ -167,7 +168,8 @@ export async function pdf(o, credit) {
   }
   const mono = (text, size = 11, more) => [{ text, font: "mono", size, ...more }], bold = (text, size) => [{ text, font: "mono-bold", size }];
 
-  para(bold(o.title, 17), { lead: 22, after: 12 });
+  para(bold(o.title, 17), { lead: 22, after: o.by ? 3 : 12 });
+  if (o.by) para(mono(`By ${o.by}`, 11, { color: "#5c574e" }), { lead: 16, after: 12 });
   for (const t of o.text) {
     if (o.text.length > 1) para(bold(t.ref, 10), { lead: 15, after: 2, keep: 40 });
     for (const b of t.blocks) {

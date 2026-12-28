@@ -49,6 +49,9 @@ export function parseText(passages) {
 // ---- the finished page, as plain data that every format is made from ----
 const paras = s => (s || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
 export const titleOf = e => (e.title || "").trim() || `First Impressions on ${e.ref}`;
+// Whose words these are: what the person typed, or else their handle once they're signed in.
+let handle = "";
+const byOf = e => (e.by ?? (store().by || (handle ? `@${handle}` : ""))).trim();
 export function outline(entry, text, esv) {
   const sections = [0, 1].map(g => ({
     head: (entry.heads?.[g] || "").trim() || HEADS[g],
@@ -58,7 +61,7 @@ export function outline(entry, text, esv) {
     const body = paras(x.body), head = (x.title || "").trim();
     if (body.length || head) sections.push({ head, items: [{ q: null, paras: body }] });
   }
-  return { title: titleOf(entry), text: text || [], marks: new Set(entry.marks || []), esv, sections };
+  return { title: titleOf(entry), by: byOf(entry), text: text || [], marks: new Set(entry.marks || []), esv, sections };
 }
 
 const SMALL = "⁰¹²³⁴⁵⁶⁷⁸⁹";
@@ -68,7 +71,7 @@ const html = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "
 export function toHtml(o) {
   const bit = b => (b.n ? `<sup>${b.n}</sup>&nbsp;` : "") + (o.marks.has(b.v) ? `<u>${html(b.text)}</u>` : html(b.text));
   const line = l => "&nbsp;".repeat(l.depth * 4) + l.bits.map(bit).join(" ");
-  let out = `<h1>${html(o.title)}</h1>`;
+  let out = `<h1>${html(o.title)}</h1>${o.by ? `<p>By ${html(o.by)}</p>` : ""}`;
   for (const p of o.text) {
     if (o.text.length > 1) out += `<p><b>${html(p.ref)}</b></p>`;
     for (const b of p.blocks) out += `<p>${b.lines.map(line).join("<br>")}</p>`;
@@ -85,7 +88,7 @@ export function toText(o, md) {
   const mark = t => md ? `<u>${t}</u>` : `_${t}_`, h = (n, t) => md ? `${"#".repeat(n)} ${t}` : t;
   const bit = b => (b.n ? `${raised(b.n)} ` : "") + (o.marks.has(b.v) && b.text ? mark(b.text) : b.text);
   const quote = lines => md ? lines.map((l, i) => `> ${l}${i < lines.length - 1 ? "  " : ""}`).join("\n") : lines.join("\n");
-  const out = [h(1, o.title)];
+  const out = [h(1, o.title), ...(o.by ? [`By ${o.by}`] : [])];
   for (const p of o.text) {
     if (o.text.length > 1) out.push(md ? `**${p.ref}**` : p.ref);
     const blocks = p.blocks.map(b => quote(b.lines.map(l => (md ? "&emsp;" : "    ").repeat(l.depth) + l.bits.map(bit).join(" "))));
@@ -150,7 +153,7 @@ function store() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
   s ||= memory || {};
-  return { off: !!s.off, hidden: s.hidden || {}, entries: s.entries || {}, place: s.place || null };
+  return { off: !!s.off, hidden: s.hidden || {}, entries: s.entries || {}, place: s.place || null, by: s.by || "" };
 }
 function change(work) {
   const s = store();
@@ -164,7 +167,7 @@ const begun = e => !!e && (answered(e) > 0 || e.marks?.length > 0 || e.extra?.le
 const keyOf = t => t.rkey ? `c:${t.rkey}` : `t:${plainRef(t.typed || t.ref)}`;
 const plainRef = r => r.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").replace(/\s*([-:,])\s*/g, "$1").trim();
 const addressOf = (t, page) => `#fi/${t.rkey || `t/${encodeURIComponent(t.typed || t.ref)}`}${page ? `/${page}` : ""}`;
-export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|t\/[A-Za-z0-9%.,()-]{1,150})(\/(page|post))?)?$/;
+export const ADDRESS = /^#fi(\/([a-z0-9]{8,20}|t\/[A-Za-z0-9%.,:()-]{1,150})(\/(page|post))?)?$/;
 
 export function impressions(site) {
   const { $, el, button, link, toast, icon } = site;
@@ -549,7 +552,7 @@ export function impressions(site) {
 
   // ---- the finished page ----
   const grow = t => { t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; };
-  let growers = [];
+  let growers = [], signedIn = null;
   function field(cls, name, value, placeholder, write, oneLine) {
     const t = el("textarea", cls);
     t.value = value;
@@ -574,14 +577,20 @@ export function impressions(site) {
     questions.addEventListener("click", () => { entry.at = 9; });
     bar.append(questions, el("span", "fihint", "Tap any response to edit"));
     body.append(field("t1", "Title", titleOf(entry), `First Impressions on ${entry.ref}`, v => save({ title: v }), true));
+    // Their name goes right under the title. Someone who isn't signed in can type one, and it's
+    // remembered for the next text. Leaflet shows the author itself, so a post leaves it out.
+    const by = el("div", "fiby"), name = field("", "Your name", byOf(entry), "Add your name", v => { save({ by: v }); change(s => { s.by = v.trim(); }); }, true);
+    by.append(el("span", null, "By"), name);
+    body.append(by);
+    signedIn = () => { if (entry.by === undefined && document.activeElement !== name) { name.value = byOf(entry); grow(name); } };
     if (site.useSample) body.append(sampleNote());
-    // A long text folds here as it does on a reading's own page, so the answers are never far away.
+    // A long text folds to three lines here, so the person's own words are on the first screen.
     const seeMore = el("button", "btn more-text"), label = el("span");
     let whole = false;
     seeMore.type = "button";
     seeMore.append(label, svg(down));
     const foldText = () => {
-      const long = passage.scrollHeight > 9 * parseFloat(getComputedStyle(passage).lineHeight);
+      const long = passage.scrollHeight > 5 * parseFloat(getComputedStyle(passage).lineHeight);
       passage.classList.toggle("folded", long && !whole);
       seeMore.hidden = !long;
       label.textContent = whole ? "See less" : "See more";
@@ -655,7 +664,7 @@ export function impressions(site) {
         try {
           const blob = type === "md" ? new Blob([toText(o, true)], { type: "text/markdown" })
             : type === "txt" ? new Blob([toText(o)], { type: "text/plain" })
-            : await (await import("./export.js?v=1"))[type](o, CREDIT);
+            : await (await import("./export.js?v=2"))[type](o, CREDIT);
           const a = el("a"), url = URL.createObjectURL(blob);
           a.href = url;
           a.download = `${o.title.replace(/[–—]/g, "-").replace(/:/g, ".").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "First Impressions"}.${type}`;
@@ -879,5 +888,10 @@ export function impressions(site) {
   vv?.addEventListener("scroll", fit);
   addEventListener("resize", () => { fit(); if (!box.hidden) growers.forEach(t => { if (t.isConnected) grow(t); }); });
 
-  return { show, forReading, startRow, recorded, STORE };
+  // Called when someone signs in or out.
+  function account() {
+    handle = site.me()?.handle || "";
+    if (/\/page$/.test(location.hash) && on) signedIn?.();
+  }
+  return { show, account, forReading, startRow, recorded, STORE };
 }

@@ -301,9 +301,15 @@
   #fi .page textarea { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 6px; resize: none; overflow: hidden; }
   #fi textarea:focus-visible { outline: 3px solid var(--blue); outline-offset: -1px; }
   #fi .page .t1 { margin-bottom: 8px; font-size: var(--heading); font-weight: 700; line-height: 1.3; }
-  #fi .page .t2 { width: 100%; margin: 24px 0 16px; padding: 0 0 8px; font-size: var(--heading); font-weight: 700; line-height: 1.3; border-bottom: 3px solid var(--gold); border-radius: 0; }
-  #fi .page .t3 { margin-bottom: 20px; }
-  #fi .page h3 { margin: 0 0 2px; font-size: var(--body); line-height: 1.45; }
+  #fi .page .t2 { width: 100%; margin: 20px 0 14px; padding: 0 0 8px; font-size: var(--heading); font-weight: 700; line-height: 1.3; border-bottom: 3px solid var(--gold); border-radius: 0; }
+  /* What the person wrote stands out from what Pericopal asks: their words are on a card with the
+     gold edge, and the questions are small and quiet above them. */
+  #fi .page .t3 { width: 100%; margin: 0 0 20px; padding: 12px 14px 12px 20px; background: var(--card); border: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--gold); }
+  #fi .page h3 { margin: 0 0 6px; font-size: var(--small); font-weight: 400; line-height: 1.45; color: var(--muted); }
+  .fiby { display: flex; align-items: baseline; gap: 8px; margin: -4px 0 12px; font-size: var(--small); color: var(--muted); }
+  #fi .page .fiby textarea { flex: 1; width: auto; margin: 0; padding: 4px 0; font-weight: 700; color: var(--blue); }
+  #fi .page .fiby textarea::placeholder { font-weight: 400; text-decoration: underline dashed; text-underline-offset: 4px; }
+  .page .fitext.folded { max-height: calc(3.6 * 1.65em); }
   .dash { width: 100%; min-height: 48px; margin: 8px 0 12px; background: var(--card); border-style: dashed; }
   #fi fieldset { margin: 0; padding: 0; border: 0; }
   #fi legend { margin: 0 0 10px; padding: 0; font-weight: 700; }
@@ -451,6 +457,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=2"></script>
+<script type="module" src="/dark/app.js?v=3"></script>
 </body>
 </html>

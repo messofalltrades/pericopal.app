@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=2";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=3";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1880,6 +1880,7 @@ function route() {
 }
 // Someone signed in or out: redraw the page they're on, in place.
 function refresh() {
+  impressions.account();
   // Someone answering questions isn't interrupted; the posting page needs to know who's here.
   if (ADDRESS.test(location.hash) && location.hash !== "#fi" && !location.hash.endsWith("/post")) return;
   const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
