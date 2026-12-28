@@ -12,6 +12,8 @@
 <meta property="og:image" content="https://pericopal.app/avatar.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="avatar.png">
+<meta name="theme-color" content="">
+<script src="theme.js?v=1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
@@ -112,6 +114,15 @@
           background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(31, 29, 26, .14); }
   #menu > a { display: flex; align-items: center; min-height: 44px; padding: 0 18px; text-decoration: none; }
   #menu > a:hover { background: var(--bg); }
+  #darkSwitch { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; margin: 6px 0 -8px; padding: 0 18px; font: inherit; text-align: left;
+                color: var(--blue); background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) { #darkSwitch:hover { background: var(--bg); } }
+  #darkSwitch svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .slider { position: relative; flex: none; width: 46px; height: 26px; margin-left: auto; border: 2px solid var(--muted); border-radius: 13px; transition: background .15s, border-color .15s; }
+  .slider::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+  #darkSwitch[aria-checked="true"] svg { fill: var(--gold); stroke: var(--gold); }
+  #darkSwitch[aria-checked="true"] .slider { background: var(--fill, var(--blue)); border-color: var(--blue); }
+  #darkSwitch[aria-checked="true"] .slider::before { transform: translateX(20px); background: var(--on-fill, var(--card)); }
   .who { padding: 6px 18px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line);
          display: flex; gap: 4px 14px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
   .nav { display: flex; gap: 22px; margin: 0 0 18px; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -119,7 +130,7 @@
            color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
   .nav a:hover { color: var(--blue); }
   .nav a[aria-current] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
-  .nav a:focus-visible, #menu a:focus-visible, .res a:focus-visible, #readings button:focus-visible, #tabs button:focus-visible, #ribbon:focus-visible
+  .nav a:focus-visible, #menu a:focus-visible, #darkSwitch:focus-visible, .res a:focus-visible, #readings button:focus-visible, #tabs button:focus-visible, #ribbon:focus-visible
     { outline: 3px solid var(--blue); outline-offset: -3px; }
 
   /* ---- one service: the text, then its resources ---- */
@@ -190,6 +201,35 @@
   .done .title, .done .desc { color: var(--muted); }
   @media (hover: hover) and (pointer: fine) { .res:hover { background: var(--card); } .res .btn.icon:hover { background: #e6dfd0; } }
   @media (min-width: 600px) { .res .side { flex-direction: row; align-items: center; } }
+
+  /* ---- dark mode ----
+     theme.js marks the page light or dark. The background is the logo's blue taken down to night.
+     --blue is for words and lines; --fill is for solid buttons. :where() keeps these rules no
+     stronger than the ones they replace. Printed pages stay light. */
+  @media screen {
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #131a2c; --card: #1c2540; --ink: #ece6d8; --muted: #a9adbb;
+      --line: #34405f; --blue: #a8bcf2; --gold: #d6b04c;
+      --fill: #4563b0; --on-fill: #f7f3ea; --rail: #0d1322; --lift: #2c3859; --field: #7f87a0;
+    }
+    :where([data-theme="dark"]) a:hover { color: #cbd7fa; }
+    :where([data-theme="dark"]) li a:hover, :where([data-theme="dark"]) li a:focus-visible { background: #222c4b; }
+    :where([data-theme="dark"]) .btn.main, :where([data-theme="dark"]) .btn[aria-pressed="true"], :where([data-theme="dark"]) .more button:hover { background: var(--fill); border-color: var(--fill); color: var(--on-fill); }
+    :where([data-theme="dark"]) #readings button[aria-pressed="true"] { background: var(--fill); border-color: var(--fill); color: var(--on-fill); }
+    :where([data-theme="dark"]) .res .btn.icon[aria-pressed="true"] { background: transparent; border-color: transparent; }
+    :where([data-theme="dark"]) .res .btn.icon[aria-pressed="true"] svg { background: var(--fill); color: var(--on-fill); }
+    :where([data-theme="dark"]) #tabs { background: var(--rail); }
+    :where([data-theme="dark"]) #tabs button[aria-pressed="true"] { background: var(--lift); }
+    :where([data-theme="dark"]) #menu { box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+    :where([data-theme="dark"]) dialog::backdrop { background: rgba(5, 8, 16, .7); }
+    :where([data-theme="dark"]) dialog input[type=text], :where([data-theme="dark"]) dialog input[type=url] { background: var(--bg); border-color: var(--field); }
+    :where([data-theme="dark"]) dialog input::placeholder { color: var(--muted); opacity: 1; }
+    :where([data-theme="dark"]) .err { color: #ff9c94; }
+    /* A gold ribbon keeps the logo's deeper blue edge. */
+    :where([data-theme="dark"]) #ribbon[aria-pressed="true"] .ribbon path, :where([data-theme="dark"]) #readings .ribbon path, :where([data-theme="dark"]) li a > .ribbon path { stroke: var(--fill); }
+    @media (hover: hover) and (pointer: fine) { :where([data-theme="dark"]) .res .btn.icon:hover { background: var(--lift); } }
+  }
 </style>
 </head>
 <body>
@@ -207,6 +247,7 @@
       <a href="#past">Archive</a>
       <a href="about.html">About</a>
       <a href="privacy.html">Privacy</a>
+      <button type="button" id="darkSwitch" role="switch" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>Dark mode<span class="slider" aria-hidden="true"></span></button>
     </div>
   </header>
   <nav class="nav" aria-label="Pages">
@@ -309,6 +350,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

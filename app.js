@@ -1803,7 +1803,7 @@ function openMenu(on) {
   menuBtn.setAttribute("aria-expanded", String(on));
 }
 menuBtn.addEventListener("click", () => openMenu(menu.hidden));
-menu.addEventListener("click", e => { if (e.target.closest("a, button")) openMenu(false); });
+menu.addEventListener("click", e => { if (e.target.closest("a, button:not(#darkSwitch)")) openMenu(false); });
 document.addEventListener("click", e => { if (!menu.hidden && !e.target.closest("#menu, #menuBtn")) openMenu(false); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { openMenu(false); menuBtn.focus(); } });
 

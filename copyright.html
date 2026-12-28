@@ -4,11 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Copyright · Pericopal</title>
+<meta name="theme-color" content="">
+<script src="theme.js?v=1"></script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
   body { margin: 0; background: #f3efe6; color: #1f1d1a; font: 16px/1.6 "Space Mono", ui-monospace, Menlo, monospace; }
   main { max-width: 680px; margin: 0 auto; padding: 40px 20px 64px; }
   h1 { font-size: 28px; line-height: 1.2; } h2 { font-size: 19px; margin: 28px 0 6px; } a { color: #2f4a8a; } li { margin: 6px 0; }
+  @media screen {
+    :root[data-theme="dark"] { color-scheme: dark; }
+    [data-theme="dark"] body { background: #131a2c; color: #ece6d8; } [data-theme="dark"] a { color: #a8bcf2; }
+  }
 </style>
 </head>
 <body>
