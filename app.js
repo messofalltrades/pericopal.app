@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=14";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=15";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1941,6 +1941,7 @@ async function readingById(rkey) {
 const impressions = startImpressions({
   $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
   today, readingsOf, mySermons, listRecords, call, inLine, readingById,
+  more: (...set) => set.length ? moreFor = set[0] : moreFor,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
   sermonFor,
   // Whoever signed in before Pericopal asked to publish posts has to sign in again to allow it. If

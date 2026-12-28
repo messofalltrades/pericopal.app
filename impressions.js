@@ -282,30 +282,54 @@ export function impressions(site) {
 
   // ---- the rows that lead here ----
   let justHidden = null; // the text whose row was hidden a moment ago, so it can be undone
-  function goldRow(title, small, href, onHide) {
+  // On its own at the top of My sermons: a gold button.
+  function goldRow(title, small, href) {
     const row = el("div", "gold"), a = el("a");
     a.href = href;
-    a.append(el("b", null, title), small);
+    a.append(el("b", null, title), small, svg(forward));
     row.append(a);
-    if (onHide) {
-      const b = el("button", null, "Hide");
-      b.type = "button";
+    return row;
+  }
+  // First among the resources: a row like theirs, with a gold edge, and a gold arrow where they have
+  // + because this one opens here. Hide is behind the three dots, where theirs is.
+  const MORE = "fi";
+  function firstRow(title, small, desc, href, onHide) {
+    const row = el("div", "res star"), a = el("a"), main = el("span", "main"), side = el("div", "side");
+    a.href = href;
+    small.className = "src";
+    main.append(el("span", "title", title), small);
+    if (desc) main.append(el("span", "desc", desc));
+    a.append(main);
+    const go = el("a", "btn icon go");
+    go.href = href;
+    go.innerHTML = icon(forward);
+    go.tabIndex = -1; // the row is already a link to the same place
+    go.setAttribute("aria-hidden", "true");
+    const open = site.more() === MORE, dots = button("icon", null, () => { site.more(open ? null : MORE); site.redraw("fi:more"); });
+    dots.innerHTML = site.ICONS.dots;
+    dots.dataset.key = "fi:more";
+    dots.setAttribute("aria-label", `More: ${title}`);
+    dots.setAttribute("aria-expanded", String(open));
+    side.append(go, dots);
+    row.append(a, side);
+    if (open) {
+      const acts = el("div", "acts"), b = button("", "Hide", () => { site.more(null); onHide(); });
       b.dataset.key = "fi:hide";
-      b.setAttribute("aria-label", "Hide first impressions");
-      b.addEventListener("click", onHide);
-      row.append(b);
-    } else a.append(svg(forward));
+      b.setAttribute("aria-label", `Hide: ${title}`);
+      acts.append(b);
+      row.append(acts);
+    }
     return row;
   }
   const sub = (lead, rest) => { const s = el("span"); if (lead) s.append(el("b", null, lead), " · "); s.append(rest); return s; };
   const titleFor = e => begun(e) ? "Finish first impressions" : "Record first impressions";
-  // `e` is what's recorded so far, `small` the line to show when that's nothing.
-  function offer(id, e, small, href) {
+  // `e` is what's recorded so far, `desc` a last line to show when that's nothing.
+  function offer(id, e, href, desc) {
     if (justHidden !== id) justHidden = null;
     const s = store(), out = { top: null, hidden: [] };
     const quiet = (text, key, work) => { const b = button("quiet", text, work); b.dataset.key = key; return b; };
     if (!s.off && !s.hidden[id]) {
-      out.top = goldRow(titleFor(e), begun(e) ? sub("Pericopal", `${answered(e)} of 9 done`) : small, href, () => {
+      out.top = firstRow(titleFor(e), sub("Pericopal", begun(e) ? `${answered(e)} of 9 done` : "9 questions"), begun(e) ? "" : desc, href, () => {
         change(x => { x.hidden[id] = Date.now(); });
         justHidden = id;
         site.redraw("fi:undo");
@@ -317,7 +341,7 @@ export function impressions(site) {
       row.append(quiet("Undo", "fi:undo", () => {
         change(x => { delete x.hidden[id]; x.off = false; });
         justHidden = null;
-        site.redraw("fi:hide");
+        site.redraw("fi:more");
       }));
       if (!s.off) row.append(quiet("Hide it on every text", "fi:every", () => {
         change(x => { x.off = true; });
@@ -331,7 +355,7 @@ export function impressions(site) {
       const b = button("", "Unhide", () => {
         change(x => { delete x.hidden[id]; });
         justHidden = null;
-        site.redraw("fi:hide");
+        site.redraw("fi:more");
       });
       b.setAttribute("aria-label", `Unhide: ${titleFor(e)}`);
       side.append(b);
@@ -346,11 +370,11 @@ export function impressions(site) {
     const e = entryOf(r), s = site.sermonFor(base);
     if (e?.done) return { top: null, hidden: [], mine: mineRow(e) };
     if (!begun(e) && (site.accountState() === "wait" || base.slice(0, 10) < site.today() || (s?.text && plainRef(s.text) !== plainRef(r.ref)))) return { top: null, hidden: [], mine: null };
-    const out = offer(idOf(base.slice(0, 10), r.ref), e, s?.text ? sub("Pericopal", "9 questions") : sub(null, "9 questions · Adds to My sermons"), addressOf(r));
-    if (!site.me() && !begun(e)) out.top?.querySelector("a")?.addEventListener("click", ev => {
+    const out = offer(idOf(base.slice(0, 10), r.ref), e, addressOf(r), s?.text ? "" : "Adds to My sermons");
+    if (!site.me() && !begun(e)) out.top?.querySelectorAll("a").forEach(a => a.addEventListener("click", ev => {
       ev.preventDefault();
       site.askSignIn("Sign in to record first impressions. They go with your sermon on this text.");
-    });
+    }));
     return { ...out, mine: null };
   }
   // On a sermon's own page. A past sermon only shows what was recorded.
@@ -358,7 +382,7 @@ export function impressions(site) {
     const e = ofSermon(s);
     if (e?.done) return mineRow(e);
     if (!s.text || (!e && s.date < site.today())) return null;
-    return offer(idOf(s.date, s.text), e, sub("Pericopal", "9 questions"), `#fi/s/${s.rkey}`).top;
+    return offer(idOf(s.date, s.text), e, `#fi/s/${s.rkey}`).top;
   }
   // At the top of My sermons: the next sermon that doesn't have them yet.
   function next(sermons) {
