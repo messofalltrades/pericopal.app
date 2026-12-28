@@ -209,7 +209,7 @@
   .star { position: relative; }
   .star::before { content: ""; position: absolute; top: 10px; bottom: 10px; left: -14px; width: 4px; background: var(--gold); border-radius: 2px; }
   .star > a, .star .go { text-decoration: none; }
-  .star .title { -webkit-line-clamp: none; } /* the whole reference shows, however long */
+  .star .title { display: block !important; overflow: visible; } /* the whole reference shows, however long */
   .res .go { display: grid; place-items: center; color: var(--blue); }
   .res .go svg { background: var(--gold); color: var(--navy); border-radius: 50%; padding: 3px; }
   .whole { display: inline-block; max-width: 100%; } /* a reference moves to the next line in one piece */
