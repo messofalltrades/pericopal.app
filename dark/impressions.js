@@ -657,9 +657,24 @@ export function impressions(site) {
     });
     const extras = el("div");
     const drawExtra = (x, focus) => {
-      const head = field("t2", "Section heading", x.title, "Name this section", v => { x.title = v; save({}); }, true);
-      const text = field("t3", "Section text", x.body, "Write here", v => { x.body = v; save({}); });
-      extras.append(head, text);
+      const section = el("div", "fiextra"), head = field("t2", "Section heading", x.title, "Name this section", v => { x.title = v; save({}); }, true), text = field("t3", "Section text", x.body, "Write here", v => { x.body = v; save({}); });
+      const remove = button("quiet", "Delete section", () => {
+        const empty = !x.title.trim() && !x.body.trim();
+        save({ extra: entry.extra.filter(y => y !== x) });
+        if (empty) { section.remove(); add.focus(); return; }
+        const gone = el("div", "figone"), undo = button("quiet", "Undo", () => {
+          const rows = [...extras.children], at = rows.slice(0, rows.indexOf(gone)).filter(r => r.className === "fiextra").length;
+          save({ extra: [...entry.extra.slice(0, at), x, ...entry.extra.slice(at)] });
+          gone.replaceWith(section);
+          [head, text].forEach(grow);
+          remove.focus();
+        });
+        gone.append(el("span", null, "Section deleted."), undo);
+        section.replaceWith(gone);
+        undo.focus();
+      });
+      section.append(head, text, remove);
+      extras.append(section);
       [head, text].forEach(grow);
       if (focus) head.focus();
     };
@@ -667,7 +682,8 @@ export function impressions(site) {
     entry.extra = entry.extra.filter(x => x.title.trim() || x.body.trim());
     body.append(extras);
     entry.extra.forEach(x => drawExtra(x));
-    body.append(button("dash", "+ Add a section", () => { const x = { title: "", body: "" }; entry.extra.push(x); drawExtra(x, true); }));
+    const add = button("dash", "+ Add a section", () => { const x = { title: "", body: "" }; entry.extra.push(x); drawExtra(x, true); });
+    body.append(add);
     body.append(button("quiet", "Delete these first impressions", () => site.sure("Delete these first impressions?",
       entry.post ? "Your answers come out of this browser. The post on Leaflet stays up." : "Your answers come out of this browser. This can't be undone.", "Delete", async () => {
         change(s => { delete s.entries[on.key]; });
