@@ -257,8 +257,7 @@
   .fitext .status, .fitext .elsewhere { font: var(--small)/1.6 var(--font); }
   .fitext .poem .l { display: block; padding-left: calc(1.4em * (var(--in) + 1)); text-indent: -1.4em; }
   .fitext sup { margin-right: .1em; font-size: var(--tiny); line-height: 0; color: var(--blue); }
-  .fitext sup button { padding: 0; font: inherit; line-height: 1; color: inherit; background: none; border: 0; cursor: pointer; }
-  .fitext sup button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 2px; }
+  .fitext .n:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 2px; }
   .fitext .w.on { text-decoration: underline var(--gold) 3px; text-underline-offset: 5px; text-decoration-skip-ink: none; }
   .fibody:not(.page) .fitext .v { cursor: pointer; }
   .fitext.folded { max-height: calc(7 * 1.65em); overflow: hidden; -webkit-mask-image: linear-gradient(black 55%, transparent); mask-image: linear-gradient(black 55%, transparent); }
@@ -452,6 +451,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=1"></script>
+<script type="module" src="/dark/app.js?v=2"></script>
 </body>
 </html>

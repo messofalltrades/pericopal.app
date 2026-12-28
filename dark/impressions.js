@@ -411,7 +411,7 @@ export function impressions(site) {
     const toggle = v => {
       if (marks.has(v)) marks.delete(v); else marks.add(v);
       spans.get(v).forEach(x => x.classList.toggle("on", marks.has(v)));
-      into.querySelector(`button[data-v="${v}"]`)?.setAttribute("aria-pressed", String(marks.has(v)));
+      into.querySelector(`.n[data-v="${v}"]`)?.setAttribute("aria-pressed", String(marks.has(v)));
       save({ marks: [...marks] });
     };
     for (const p of on.text) {
@@ -426,8 +426,11 @@ export function impressions(site) {
             if (x.n) {
               const sup = el("sup");
               if (tap) { // the number is the verse's button, for the keyboard and screen readers
-                const n = el("button", null, x.n);
-                n.type = "button";
+                // A real button could be left behind at the end of a line, apart from its verse.
+                const n = el("span", "n", x.n);
+                n.setAttribute("role", "button");
+                n.tabIndex = 0;
+                n.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(x.v); } });
                 n.dataset.v = x.v;
                 n.setAttribute("aria-label", `Underline verse ${x.n}`);
                 n.setAttribute("aria-pressed", String(marks.has(x.v)));
