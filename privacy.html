@@ -15,59 +15,64 @@
   /* Colors, fonts and text sizes come from design.css. Use only the names listed there. */
   body { margin: 0; background: var(--bg); color: var(--ink); font: var(--body)/1.6 var(--font); }
   main { max-width: 680px; margin: 0 auto; padding: 40px 20px 64px; }
-  h1 { font-size: var(--title); line-height: 1.2; } h2 { font-size: var(--heading); margin: 28px 0 6px; } a { color: var(--blue); } li { margin: 6px 0; }
+  h1 { font-size: var(--title); line-height: 1.2; } h2 { font-size: var(--heading); margin: 28px 0 6px; } a { color: var(--blue); } li { margin: 8px 0; }
+  ul { margin: 8px 0; padding-left: 20px; } h2 { padding-top: 20px; border-top: 1px solid var(--line); } h2 + p { margin-top: 0; }
+  li::marker { color: var(--gold); }
+  details { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); }
+  summary { padding: 6px 0; font-size: var(--heading); font-weight: 700; cursor: pointer; }
+  .foot { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
 </style>
 </head>
 <body>
 <main>
 <p><a href="./">← Pericopal</a></p>
 <h1>Privacy</h1>
-<p>Last changed December 29, 2026. This page covers pericopal.app.</p>
+<p>What you save here is public, under your name. Pericopal has no ads, analytics or database.</p>
 
-<h2>What you save is public</h2>
-<p>Your sermons, saved resources, recommendations and added links are saved to your own account, wherever you keep it, not to Pericopal. Anyone can see them there, under your name, including on <a href="https://semble.so">Semble</a>. A closed collection means only you can add to it. It doesn't mean private.</p>
-<p>Pericopal shows how many people saved a resource, without saying who. That count includes anyone who added or recommended it, and added links and recommendations do show your handle. Saving and recommending count for the text you're preaching, so a resource from another of that service's readings shows on your text's page too.</p>
-<p>Saving, recommending or adding a resource, or tapping the ribbon, starts a sermon collection for that service in your account. Your text goes in its description while the ribbon is on.</p>
-<p>When you start first impressions on a reading, Pericopal adds that text to My sermons, which is in your account and public. Your answers stay in your browser.</p>
-<p>To show you earlier first impressions on a text, Pericopal looks through the posts in your own account for ones titled “First Impressions on” that text. Only you see the list.</p>
-<p>Posting your first impressions puts them in your account for <a href="https://leaflet.pub">Leaflet</a> to show, and anyone can read them. If you choose to, Pericopal also lists the link with that reading's resources, with your handle.</p>
-<p>Please leave out anything personal or pastorally sensitive.</p>
-
-<h2>Making an account</h2>
-<p>If you create an account from here, you make it on the site of the host you choose: Bluesky, Eurosky, selfhosted.social or Spark. That host keeps it under its own terms and privacy policy. Pericopal gets no part of what you give them except your new handle and permission to save what you save here.</p>
-
-<h2>What Pericopal can do with your account</h2>
+<h2>Anyone can see</h2>
 <ul>
-<li>It can add, change and remove Semble cards, collections, collection links and connections.</li>
-<li>It can publish, change and delete long-form posts (site.standard.document) in your account. It only does that when you tap Post, Update or Delete post, or choose to delete all your work on a sermon.</li>
-<li>It can't see your password, post to Bluesky, or read your messages.</li>
-<li>Sign-in lasts up to two weeks. Signing out ends it sooner.</li>
+<li><b>Your sermons.</b> The text you're preaching, even if you've only started first impressions, and the resources you save.</li>
+<li><b>Links you add or recommend.</b> They show your handle here.</li>
+<li><b>First impressions you post.</b> They go up as a blog post.</li>
+</ul>
+<p>These are kept in the account you sign in with, not by Pericopal. “Saved by 3 people” doesn't say who, but anyone can look up what's in your account. Please leave out anything personal or pastorally sensitive.</p>
+
+<h2>Only in your browser</h2>
+<ul>
+<li><b>First impressions you haven't posted.</b> Clearing your browser's data erases them, and Safari can after a week without a visit.</li>
+<li><b>Your settings.</b> Your sign-in, your handle, what you've hidden, and light or dark mode.</li>
 </ul>
 
-<h2>What Pericopal keeps</h2>
-<p>Pericopal has no database, analytics or ads. Your sign-in, the resources you hide and your light or dark setting are kept in the browser you use. So is your handle, to fill in the sign-in box next time. To stop that, untick “Remember my handle” in that box. Your first impressions are kept there too, until you copy, export or post them. Clearing your browser's data erases them, and Safari can erase them after a week without a visit.</p>
-
-<h2>Other services the page uses</h2>
+<h2>Your account</h2>
 <ul>
-<li>Bluesky and plc.directory look up handles and accounts. When you sign in, what you type in the handle box goes to Bluesky and to <a href="https://typeahead.waow.tech">typeahead.waow.tech</a>, a search run by an independent developer, as you type. They list matching accounts, and the pictures come from Bluesky.</li>
-<li>Constellation, a public index, finds links and recommendations people have shared.</li>
-<li>Semble looks up the title of a link you add.</li>
-<li>Crossway provides the ESV text through Cloudflare. They get the reading you open or the text you chose for a sermon, not who you are.</li>
-<li>GitHub Pages hosts the site, and Google Fonts provides the typeface.</li>
-</ul>
-<p>Like any website, these can see your internet address when your browser contacts them.</p>
-
-<h2>Adding links</h2>
-<ul>
-<li>Share what helps someone prepare a sermon on that text.</li>
-<li>Leave out personal details and anything pastorally sensitive.</li>
-<li>Joel may hide a link that doesn't fit. That takes it off this site, not out of your account.</li>
+<li><b>Pericopal can</b> add, change and delete saved links, collections and blog posts in your account, even ones from other apps. It only touches posts when you ask.</li>
+<li><b>It can't</b> see your password, post to Bluesky or read your messages.</li>
+<li><b>Sign-in lasts</b> up to two weeks, or until you sign out.</li>
+<li><b>New accounts</b> are made with the host you choose, under its own terms.</li>
 </ul>
 
-<h2>Removing what you've saved</h2>
-<p>Undo a save or a recommendation with the same button that made it. To take back a link you added, open the three dots beside it. Tapping a gold ribbon takes your text out of the sermon's description and leaves what you saved. To remove a whole sermon, open it, go to My resources and choose Delete sermon. You can delete only the sermon, or all your work on it: your first impressions in that browser, their post, the links and recommendations you made for it, and its Semble cards that you don't use elsewhere. Otherwise cards stay in your Semble library, where you can delete them too.</p>
+<h2>Taking things back</h2>
+<ul>
+<li><b>A save or recommendation:</b> tap the same button again.</li>
+<li><b>A link you added:</b> tap the three dots beside it.</li>
+<li><b>A whole sermon:</b> open it, then My resources, then Delete sermon.</li>
+</ul>
+<p>Copies of some links you saved stay in your account. The next section says where to delete them. Joel may hide a link that doesn't fit, but it stays in your account.</p>
 
-<p>Operated by <a href="https://joelwerner.me">joelwerner.me</a>.</p>
+<details>
+<summary>Other apps and services</summary>
+<p>Each one can see your internet address, as with any website.</p>
+<ul>
+<li><b>Links you save:</b> <a href="https://semble.so">Semble</a>, a bookmarking app. Sign in there with the same account to see or delete them. It also looks up the title of a link you add.</li>
+<li><b>First impressions you post:</b> <a href="https://leaflet.pub">Leaflet</a>, a blogging app, shows them.</li>
+<li><b>Finding your account:</b> Bluesky, plc.directory and <a href="https://typeahead.waow.tech">typeahead.waow.tech</a>, an independent search. Bluesky and typeahead get what you type in the sign-in box.</li>
+<li><b>Finding what others shared:</b> Constellation, a public index.</li>
+<li><b>ESV text:</b> Crossway, through Cloudflare. They get the passage, not who you are.</li>
+<li><b>The site itself:</b> GitHub Pages and Google Fonts.</li>
+</ul>
+</details>
+
+<p class="foot">Last changed December 29, 2026. Operated by <a href="https://joelwerner.me">joelwerner.me</a>.</p>
 </main>
 </body>
 </html>
