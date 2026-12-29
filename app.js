@@ -177,6 +177,13 @@ const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cach
   accounts: new Set(j.hiddenAccounts || []), links: new Set((j.hiddenLinks || []).map(urlKey))
 })).catch(e => { console.error("Couldn't read community.json", e); return null; });
 
+// ---- the authors Joel keeps in authors.json, for links that don't come with a name ----
+// By web address. An empty name shows no author. If it can't be read, those rows just go without.
+let named = {};
+const namedPromise = getJson(new URL("authors.json", import.meta.url), { cache: "no-cache" }).then(j => {
+  named = Object.fromEntries(Object.entries(j.authors || {}).map(([u, who]) => [urlKey(u), who]));
+}).catch(e => { console.error("Couldn't read authors.json", e); });
+
 // ---- signing in ----
 const SUB_KEY = "@@atproto/oauth-client-browser(sub)";
 const NEW_KEY = "pericopal-new-account"; // someone left to make an account, and when
@@ -720,6 +727,7 @@ async function subFor(rkey) {
 
 // What's saved in one of the person's sermons, newest first.
 async function sermonItems(sermon) {
+  await namedPromise;
   const out = await Promise.all(linksIn(sermon.uri).map(async l => {
     try {
       const rec = me.cards.get(l.value.card.uri) || await getRecord(l.value.card.uri);
@@ -1391,6 +1399,7 @@ async function fetchLinks(collUri) {
     uris = (await listRecords(KNOWN_PDS, DID, LINK)).filter(r => r.value?.collection?.uri === collUri).map(r => r.uri);
   }
   const hidden = await hiddenPromise;
+  await namedPromise;
   if (!hidden) indexOk = false;
   const links = (await Promise.allSettled(uris.map(async u => ({ uri: u, did: u.split("/")[2], v: (await getRecord(u)).value }))))
     .filter(r => r.status === "fulfilled").map(r => r.value)
@@ -1525,6 +1534,21 @@ function sourceOf(url, siteName) {
   return [SOURCES[host] || siteName || host, (KINDS[host] || []).find(([p]) => p.test(path))?.[1]];
 }
 
+// Who wrote or preached it, if anyone is named. Concordia Theology lists every article under
+// "Editor" and opens the description with the real name: "By Robert Kolb Context Jesus has…".
+const BYLINE = /^[Bb]y (?:(?:Rev|Dr|Prof)\.? )*((?:\p{Lu}\. ?)*\p{Lu}[\p{L}'’-]+ (?:\p{Lu}\. ?)*(?:(?:[Vv]on|[Vv]an|[Dd]e|[Dd]er|St\.) )*\p{Lu}[\p{L}'’-]+(?:,? (?:Jr|Sr)\.)?),? /u;
+const NOT_A_NAME = /^(the )?(editors?|editorial (staff|team)|admin(istrator)?|staff|guest( (author|writer|contributor))?|unknown|anonymous)$/i;
+const letters = s => (s || "").toLowerCase().replace(/^the\s+|\.(org|com|net|edu)$|[^\p{L}\p{N}]/gu, "");
+function authorOf(url, m, desc) {
+  const host = hostOf(url), given = named[urlKey(url)];
+  if (typeof given === "string") return given.trim();
+  if (host === "concordiatheology.org" && BYLINE.test(desc)) return desc.match(BYLINE)[1];
+  const who = (typeof m.author === "string" ? m.author : "").replace(/\s+/g, " ").trim();
+  // A source's own name is already on the next line.
+  const source = [sourceOf(url, m.siteName)[0], m.siteName, host].map(letters);
+  return !who || who.length > 80 || NOT_A_NAME.test(who) || /^(https?:|@)/i.test(who) || source.includes(letters(who)) ? "" : who;
+}
+
 // What a row says. Many titles only repeat the reading, which is already at the top of a
 // service's page, so there the part that tells them apart comes first.
 function rowText(it, onService) {
@@ -1536,12 +1560,15 @@ function rowText(it, onService) {
   if (desc === title) desc = "";
   if (host === "scholar.csl.edu") {
     title = title.replace(/^\d{2,3}\.\s+|^\d{2}-\d{2}\s+/, "");
+    // These two lead with the preacher, so there's no author line.
     if ((x = desc.match(/^Chapel Sermon by (.+?) from (.+?) on \w+, (\w+ \d+, \d{4})/))) return { title: x[1], desc: `${x[2]} · ${x[3]}` };
     if ((x = desc.match(/^By (.+?), Published on \d\d\/\d\d\/(\d\d)\b/))) return { title: x[1], desc: `${title} · ${(x[2] > 50 ? 1900 : 2000) + Number(x[2])}` };
   }
   if (onService && host === "1517.org" && (x = title.match(/^(?:Old Testament|First Reading|Psalm|Epistle|Gospel): .+? \((.+)\)$/))) title = x[1];
   if (onService && host === "concordiatheology.org") title = title.split(/\s+[•·]\s+/).filter(p => !/\d:\d/.test(p)).join(" · ") || title;
-  return { title, desc };
+  const who = authorOf(c.url, m, desc);
+  if (host === "concordiatheology.org") desc = desc.replace(BYLINE, "").replace(/^(Context|Introduction) (?=\p{Lu})/u, "");
+  return { title, who: who === title ? "" : who, desc };
 }
 
 function actButton(kind, it, on, text, title, work, picture) {
@@ -1599,14 +1626,14 @@ function hiddenRow(it) {
 }
 function linkRow(it, ctx, canHide) {
   const c = it.card.content, m = c.metadata || {}, key = urlKey(c.url);
-  const { title, desc } = rowText(it, !ctx.sermon && !it.mixed && !it.from);
+  const { title, who: author, desc } = rowText(it, !ctx.sermon && !it.mixed && !it.from);
   const li = el("li", "res"), a = el("a");
   a.href = webUrl(c.url).href;
   a.target = "_blank";
   a.rel = "noopener";
   const main = el("span", "main"), src = el("span", "src"), [source, kind] = sourceOf(c.url, m.siteName);
   src.append(el("b", null, source), kind ? ` · ${kind}` : "");
-  main.append(el("span", "title", title), src);
+  main.append(el("span", "title", title), ...(author ? [el("span", "author", author)] : []), src);
   if (desc) main.append(el("span", "desc", desc));
 
   // Where it's listed if that's another reading, who added it, how many saved it, and who
