@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=22";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=23";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -743,6 +743,9 @@ function linksTo(collUri, url) {
     return c?.value?.content?.url && urlKey(c.value.content.url) === key;
   });
 }
+// The person's links to one address from any of Pericopal's collections.
+const sharedLinks = url => me ? [...me.links.values()].filter(l => l.value?.collection?.uri?.startsWith(`at://${DID}/`) &&
+  urlKey(me.cards.get(l.value.card?.uri)?.value?.content?.url || "") === urlKey(url)) : [];
 const savedCount = sermon => linksIn(sermon.uri).filter(l =>
   !SEMBLE_COLL.test(me.cards.get(l.value.card?.uri)?.value?.content?.url || "")).length;
 
@@ -847,6 +850,114 @@ async function moveRecs(sermon) {
   }
 }
 const removeSermon = sermon => remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
+
+// ---- deleting a sermon ----
+// Everything else the person has done for a service, so it can be listed first and then deleted with
+// the sermon: first impressions and their posts, links added to its readings, recommendations for its
+// texts, and Semble cards that nothing else of theirs uses.
+async function workFor(s) {
+  await Promise.all([me.cardsReady(), impressions.loadPosts()]);
+  const readings = await readingsOf(s.base), saved = linksIn(s.uri), texts = new Map(); // a Logos link -> its text
+  // What Pericopal's own account added is everyone's list of resources, not work on a sermon.
+  // A post is taken off every reading it's shared on, because its link would lead nowhere.
+  const fi = impressions.workOn(s), dead = fi.entries.filter(e => e.post).flatMap(e => sharedLinks(e.post.url));
+  const own = me.did !== DID, added = [...new Set([...(own ? readings.flatMap(x => linksIn(x.uri)) : []), ...dead])];
+  if (own) for (const x of readings) for (const it of logosLinks((await loadItems(x.uri)).items)) texts.set(it.card.content.url, x.ref);
+  // A recommendation is for a text, not a Sunday, so another sermon on that text can rest on it too.
+  const others = mySermons().filter(o => o.uri !== s.uri);
+  const recs = [...me.conns.values()].filter(c => c.value?.connectionType === RECOMMEND && texts.has(c.value.target) &&
+    !others.some(o => o.text === texts.get(c.value.target) && savedLinks(o, c.value.source).length));
+  // A card stays if it's in another collection, has a note on Semble, or was there before this.
+  const going = new Set([...added, ...saved].map(l => l.uri)), at = r => Date.parse(r.value.createdAt || r.value.addedAt) || 0;
+  const noted = new Set([...me.cards.values()].map(c => c.value?.parentCard?.uri).filter(Boolean)), cards = new Set();
+  for (const uri of new Set([...added, ...saved].map(l => l.value.card?.uri))) {
+    const card = me.cards.get(uri), uses = [...me.links.values()].filter(l => l.value?.card?.uri === uri);
+    if (card && !noted.has(uri) && uses.every(l => going.has(l.uri)) && at(card) > Math.min(...uses.map(at)) - 120000) cards.add(uri);
+  }
+  const real = saved.filter(l => !SEMBLE_COLL.test(me.cards.get(l.value.card?.uri)?.value?.content?.url || ""));
+  return { ...fi, added, recs, saved: real.length, keep: real.filter(l => !cards.has(l.value.card?.uri)).length,
+    records: [...added, ...recs, ...saved].map(r => r.uri).concat([...cards]) };
+}
+// Posts go first, because they're the most public, and the answers in this browser go last. The sermon
+// itself is the last record, so if anything fails it's still there to try again from.
+async function deleteAll(s) {
+  const work = await workFor(s);
+  for (const e of work.entries) if (e.post) await impressions.dropPost(e);
+  const gone = new Set(work.records);
+  writeChecks(readChecks().filter(c => !gone.has(c.link))); // or the Semble check could put one back
+  await remove([...work.records, s.uri]);
+  impressions.dropEntries(work.entries);
+}
+// What the choice takes, or leaves, in words. Null if there's nothing but the sermon.
+function workLines(w, all) {
+  const out = [], posts = w.entries.filter(e => e.post).length, refs = [...new Set(w.entries.map(e => e.ref))];
+  if (refs.length) out.push(refs.length > 1 ? `Your first impressions on ${refs.join(" and ")}` : "Your first impressions");
+  if (posts) out.push(posts > 1 ? `Your ${posts} posts on Leaflet` : "Your post on Leaflet");
+  if (w.added.length) out.push(`${plural(w.added.length, "link")} you shared on Pericopal`);
+  if (w.recs.length) out.push(plural(w.recs.length, "recommendation"));
+  if (w.saved) out.push(plural(w.saved, "saved resource") + (!all ? ", in your Semble library" : w.keep ? "" : ", here and in your Semble library"));
+  return out.length ? out : null;
+}
+let dropping = null; // { find, after, work, failed }
+function askDelete(find, after) {
+  const s = find(), mine = dropping = { find, after, work: null, failed: false };
+  if (!s) return;
+  $("dropWhat").textContent = [s.text, s.day].filter(Boolean).join(" · ");
+  $("dropErr").textContent = "";
+  $("dropPick").querySelector("input").checked = true;
+  drawDrop();
+  $("dropDialog").showModal();
+  workFor(s).then(w => { mine.work = w; }, e => { console.error(e); mine.failed = true; })
+    .then(() => { if (dropping === mine) drawDrop(); });
+}
+const dropsAll = () => !$("dropPick").hidden && $("dropPick").querySelector("input[value=all]").checked;
+function drawDrop() {
+  const { work, failed } = dropping, box = $("dropList");
+  $("dropPick").hidden = !!work && !workLines(work);
+  const all = dropsAll(), lines = work && workLines(work, all);
+  box.textContent = "";
+  $("dropGo").textContent = all ? "Delete all my work" : "Delete sermon";
+  if (failed) { box.append(el("p", null, "Pericopal couldn't check what else you've done for it.")); return; }
+  if (!work) { box.append(el("p", "status", "Checking what you've done for it…")); return; }
+  if (!lines) { box.append(el("p", null, "It comes out of My sermons. You haven't saved anything for it.")); return; }
+  const ul = el("ul");
+  lines.forEach(x => ul.append(el("li", null, x)));
+  box.append(el("p", "lab", all ? "This will be deleted:" : "This stays:"), ul);
+  if (!all) return;
+  if (work.keep) box.append(el("p", null, work.saved === 1 ? "The saved resource stays in your Semble library, because you also saved it separately."
+    : `${work.keep === work.saved ? "The saved resources stay" : work.keep === 1 ? "1 of the saved resources stays" : `${work.keep} of the saved resources stay`} in your Semble library, because you also saved ${work.keep === 1 ? "it" : "them"} separately.`));
+  if (work.stay) box.append(el("p", null, `${work.stay === 1 ? "A post" : `${work.stay} posts`} made in another browser or account can't be deleted from here, so ${work.stay === 1 ? "it stays" : "they stay"} up.`));
+  box.append(el("p", null, "This can't be undone."));
+}
+$("dropPick").addEventListener("change", drawDrop);
+onSubmit("dropDialog", "dropGo", "Deleting…", async () => {
+  const d = dropping, all = dropsAll(), done = () => {
+    $("dropDialog").close();
+    d.after(all ? "All your work on that sermon is deleted." : "Sermon deleted.");
+  };
+  if (all && !d.work) return fail("dropErr", null, d.failed ? "Close this and try again, or delete only the sermon." : "Still checking what you've done for it. Try again in a moment.");
+  if (all && d.work.entries.some(e => e.post) && !await mayPost())
+    return fail("dropErr", null, "Your sign-in doesn't allow deleting your post. Sign out and in again, then try once more. Nothing is deleted yet.");
+  try {
+    await inLine(async () => {
+      const s = d.find();
+      if (!s) return; // deleted on Semble or in another tab
+      if (all) await deleteAll(s); else await removeSermon(s);
+    });
+    done();
+  } catch (e) {
+    console.error(e);
+    if (e.told) return $("dropDialog").close();
+    if (!all) return fail("dropErr", null, "That didn't delete. Check your connection and try again.");
+    // Look again, so the list shows what's left.
+    const before = d.work.records.length + d.work.entries.filter(x => x.post).length;
+    try { d.work = await workFor(d.find()); drawDrop(); } catch (x) { console.warn(x); }
+    renderOpen?.();
+    fail("dropErr", null, d.work.records.length + d.work.entries.filter(x => x.post).length < before
+      ? "Not all of it was deleted. What's left is listed here, and the sermon is still in My sermons, so you can try again."
+      : "That didn't delete. Check your connection and try again.");
+  }
+});
 
 // The ribbon: on, off, or moved to this text. Whatever is saved stays saved either way. A sermon
 // with no ribbon and nothing in it has nothing to keep, so it isn't left behind in their account.
@@ -1855,12 +1966,18 @@ async function showService(pack, rkey, keep) {
     c.saved = s ? (await sermonItems(s)).filter(it => !it.sub).map(it => ({ ...it, mixed: true })) : [];
   }
 
+  // My resources is for their sermon, so the first impressions there are for its text too.
+  function mineParts() {
+    const s = sermonFor(base), t = myReading() || { ref: s.text }, fi = impressions.forMine(t, s, base, r);
+    const rows = new Set(fi.urls.map(urlKey)); // one they also saved is only listed once
+    return { s, fi, saved: s ? ctx.saved.filter(it => !rows.has(markKey(it))) : [] };
+  }
   function resources() {
-    const tabs = $("tabs"), body = $("resources");
+    const tabs = $("tabs"), body = $("resources"), mine = mineParts(), n = mine.fi.n + mine.saved.length;
     const all = loaded ? [...loaded.list, ...loaded.extra] : [];
-    const count = loaded ? ` (${all.length})` : "", s = sermonFor(base);
+    const count = loaded ? ` (${all.length})` : "";
     tabs.textContent = "";
-    [`Resources${count}`, `My resources${s ? ` (${ctx.saved.length})` : ""}`].forEach((text, i) => {
+    [`Resources${count}`, `My resources${mine.s || n ? ` (${n})` : ""}`].forEach((text, i) => {
       const b = el("button", null, text);
       b.type = "button";
       b.dataset.key = `tab:${i}`;
@@ -1872,26 +1989,39 @@ async function showService(pack, rkey, keep) {
     $("addBtn").onclick = () => askAdd({ ...ctx, justMine: held.tab === 1 });
     body.textContent = "";
     const first = impressions.forReading(r, base);
-    if (held.tab === 1) { if (first.mine) body.append(first.mine); mineHere(body); return; }
+    if (held.tab === 1) { mineHere(body, mine); return; }
     if (first.top) body.append(first.top);
     if (!loaded) { body.append(el("p", "status", failed ? "Couldn't load the resources. Please try again in a moment." : "Loading resources…")); return; }
     body.append(all.length ? linkRows(all, ctx, false, first.hidden) : el("p", "status", "No resources for this reading yet."));
     if (!loaded.indexOk) body.append(el("p", "status", "Links other people have added can't be loaded right now."));
   }
-  function mineHere(body) {
+  function mineHere(body, { s, fi, saved }) {
+    if (fi.top) body.append(fi.top);
     if (!me) {
+      if (fi.rest) body.append(fi.rest);
       if (accountState === "wait") { body.append(el("p", "status", "Loading what you've saved…")); return; }
       const row = el("div", "row addrow");
       row.append(button("main", "Sign in", () => askSignIn("Sign in to keep the resources you're using for this sermon.")));
       body.append(el("p", "say", "Sign in to keep the resources you're using for this sermon."), row);
       return;
     }
-    if (!ctx.saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to paste a link of your own."));
+    if (!saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to paste a link of your own."));
     else {
       // These are for their sermon, so what the rows say is about its text, not the open reading.
       const t = credit();
-      body.append(linkRows(ctx.saved, { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
+      body.append(linkRows(saved, { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
     }
+    if (fi.rest) body.append(fi.rest);
+    if (!s) return;
+    const row = el("div", "row last"), b = button("quiet", "Delete sermon", () => askDelete(() => mySermons().find(x => x.uri === s.uri), text => {
+      moreFor = null;
+      toast(text);
+      redraw("tab:1");
+    }));
+    b.dataset.key = "drop";
+    b.setAttribute("aria-haspopup", "dialog");
+    row.append(b);
+    body.append(row);
   }
   const draw = () => { top(); outside(); resources(); };
 
@@ -1948,7 +2078,7 @@ async function showService(pack, rkey, keep) {
     const c = ctx;
     draw();
     if (!loaded) return;
-    Promise.all([load(), loadSaved(c), loadCredit().catch(e => console.warn(e))]).then(async ([next]) => {
+    Promise.all([load(), loadSaved(c), loadCredit().catch(e => console.warn(e)), impressions.loadPosts()]).then(async ([next]) => {
       const extra = await helped(c, next.list);
       if (!live() || ctx !== c) return;
       addExtra(c, next, extra);
@@ -1961,7 +2091,7 @@ async function showService(pack, rkey, keep) {
   if (!keep) window.scrollTo(0, 0);
   start();
   // Saved marks read from the person's cards, which can finish loading later.
-  me?.cardsReady().then(() => { if (live()) keepFocus(resources); }, () => {});
+  for (const ready of [me?.cardsReady(), me && impressions.loadPosts()]) ready?.then(() => { if (live()) keepFocus(resources); }, () => {});
 }
 
 // Redrawing replaces the buttons, so put focus back on the one that had it.
@@ -2120,22 +2250,14 @@ async function showSermon(rkey) {
     body.textContent = "";
     const row = el("div", "row addrow");
     const change = button("", s.text ? "Change text" : "Choose text", async () => { await chooseText(find()); await load(); });
-    row.append(change, button("quiet", "Delete sermon", () => {
-      const n = savedCount(s);
-      sure("Delete this sermon?", n ? `The ${plural(n, "resource")} you saved for it will come out of My sermons. ${n === 1 ? "It stays" : "They stay"} in your Semble library.`
-        : "It comes out of My sermons.", "Delete sermon", async () => {
-        try {
-          await inLine(() => removeSermon(find()));
-          location.hash = "#mine";
-          setTimeout(() => toast("Sermon deleted."), 50);
-        } catch (e) { console.error(e); if (!e.told) toast("That didn't delete. Please try again."); }
-      });
-    }));
+    row.append(change, button("quiet", "Delete sermon", () => askDelete(find, text => {
+      location.hash = "#mine";
+      setTimeout(() => toast(text), 50); // changing pages clears the last message
+    })));
     body.append(el("p", "cdesc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)), row);
-    const saved = items.filter(i => !i.sub), cards = [], first = impressions.forSermon(s);
+    const fi = s.text ? impressions.forMine({ ref: s.text }, s, s.base) : { urls: [] }, first = fi.top || impressions.forSermon(s);
+    const rows = new Set(fi.urls.map(urlKey)), saved = items.filter(i => !i.sub && !rows.has(markKey(i))), cards = [];
     if (first) body.append(first);
-    const earlier = impressions.earlierFor(s);
-    if (earlier) body.append(earlier);
     if (pack) {
       const li = el("li"), a = el("a");
       a.href = `#c/${rkeyOf(pack.rec.uri)}`;
@@ -2145,6 +2267,7 @@ async function showSermon(rkey) {
     }
     if (saved.length) body.append(linkRows(saved, ctx, true));
     else body.append(el("p", "status", ready ? "No resources saved yet. Open the service and tap + on anything you want to keep." : "Loading what you've saved…"));
+    if (fi.rest) body.append(fi.rest);
     if (cards.length) body.append(section("Find more", cards));
     body.append(el("p", "seen", "Your text and saved resources are public on Semble. Your first impressions are private unless you post them."));
   };
@@ -2177,21 +2300,21 @@ async function readingById(rkey) {
   const rec = (await loadColls()).find(r => rkeyOf(r.uri) === rkey), info = rec && readingInfo(rec.value?.name, rec.value?.description);
   return info ? { rkey, ref: info.ref, base: serviceBase(rec.value.name), code: info.code } : null;
 }
+// Whoever signed in before Pericopal asked to publish posts has to sign in again to allow it. If
+// the sign-in can't say, they can try, and a refusal explains itself.
+async function mayPost() {
+  try {
+    const { scope } = await session.getTokenInfo(false);
+    return !scope || /site\.standard\.document|transition:generic/.test(scope);
+  } catch (e) { console.warn(e); return true; }
+}
 const impressions = startImpressions({
   $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
   today, readingsOf, mySermons, listRecords, call, inLine, readingById,
   readOn, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
   more: (...set) => set.length ? moreFor = set[0] : moreFor,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
-  sermonFor,
-  // Whoever signed in before Pericopal asked to publish posts has to sign in again to allow it. If
-  // the sign-in can't say, they can try, and a refusal explains itself.
-  mayPost: async () => {
-    try {
-      const { scope } = await session.getTokenInfo(false);
-      return !scope || /site\.standard\.document|transition:generic/.test(scope);
-    } catch (e) { console.warn(e); return true; }
-  },
+  sermonFor, mayPost, sharesByMenu,
   // The text someone is recording first impressions on becomes their text for that service, starting
   // the sermon if need be. A text they've already picked stays.
   claimText: (base, ref) => inLine(async () => {
@@ -2203,11 +2326,30 @@ const impressions = startImpressions({
   passagesFor: async t => useSample ? [{ ref: t.ref, text: sampleRaw(t.ref) }]
     : t.rkey ? (await loadPassage(t, t.base)).passages
     : (await getJson(`${ESV_URL}/text?q=${encodeURIComponent(t.ref)}`, { signal: AbortSignal.timeout(15000) })).passages,
+  // Resolves once links can be looked up by address, or straight away for someone signed out.
+  cards: async () => { try { await me?.cardsReady(); } catch (e) { console.warn(e); } },
   hasLink: (rkey, url) => linksTo(readingUri(rkey), url).length > 0,
+  shareKey: url => `fi:share:${urlKey(url)}`, isBusy: key => busy.has(key),
+  toggleShare: async (rkey, url, meta) => {
+    if (!me) return askSignIn("Sign in to share this on Pericopal.");
+    await tap(`fi:share:${urlKey(url)}`, async () => {
+      await me.cardsReady();
+      const have = linksTo(readingUri(rkey), url).map(l => l.uri);
+      if (have.length) await remove(have); else await addToCollection(await getRecord(readingUri(rkey)), url, meta);
+      $("live").textContent = have.length ? "No longer shared on Pericopal" : "Shared on Pericopal";
+    });
+  },
+  // The check mark, for one they also saved to their sermon.
+  savedButton: (url, title, base) => {
+    const s = sermonFor(base), it = { card: { content: { url } } };
+    return s && savedLinks(s, url).length ? actButton("save", it, true, "Saved to my sermon", title, () => toggleSave(it, { base }), ICONS.check) : null;
+  },
   addLink: (rkey, url, meta) => inLine(async () => {
     await me.cardsReady();
     if (!linksTo(readingUri(rkey), url).length) await addToCollection(await getRecord(readingUri(rkey)), url, meta);
   }),
+  isListed: url => sharedLinks(url).length > 0,
+  unlist: url => inLine(async () => { await me.cardsReady(); await remove(sharedLinks(url).map(l => l.uri)); }),
   dropLink: (rkey, url) => inLine(async () => { await me.cardsReady(); await remove(linksTo(readingUri(rkey), url).map(l => l.uri)); })
 });
 const sampleRaw = ref => sampleVerses(ref).map((n, i) => `${i && i % 4 === 0 ? "\n\n" : ""}[${n}] ${SAMPLE[i % SAMPLE.length]}`).join(" ").replace(/ \n\n/g, "\n\n");

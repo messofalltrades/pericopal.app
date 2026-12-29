@@ -319,7 +319,14 @@
   .fiby { display: flex; align-items: baseline; gap: 8px; margin: -4px 0 0; font-size: var(--small); color: var(--muted); }
   .fiseen { margin: 0 0 14px; font-size: var(--small); }
   .fiwho.pub { color: var(--ink); }
-  .src .fiwho { display: inline-block; }
+  .fiseen .fiwho { display: block; }
+  .res .main > .fiwho { margin-top: 2px; font-size: var(--tiny); color: var(--muted); }
+  .res .main > .fiwho.pub { color: var(--ink); }
+  .res .main > .src + .fiwho { margin-top: 5px; }
+  .last { justify-content: center; margin: 20px 0 0; }
+  #dropList ul { display: block; margin: 0 0 12px; padding: 0 0 0 20px; list-style: disc; font-size: var(--small); }
+  #dropList li { margin: 0 0 4px; }
+  #dropPick .fiplace { align-items: flex-start; padding: 12px 14px; }
   #fi .page .fiothers { margin: 28px 0 14px; }
   #fi .page .fiothers .sec { margin: 0 0 6px; font-size: var(--body); font-weight: 700; color: var(--ink); }
   .fiwho .ic { display: inline-grid; vertical-align: -3px; }
@@ -516,6 +523,20 @@
   </form>
 </dialog>
 
+<dialog id="dropDialog" aria-labelledby="dropTitle" aria-describedby="dropWhat">
+  <form method="dialog" novalidate>
+    <h2 id="dropTitle">Delete this sermon?</h2>
+    <p id="dropWhat"></p>
+    <fieldset id="dropPick"><legend class="sr">What to delete</legend>
+      <label class="fiplace"><input type="radio" name="drop" value="sermon" checked><span><b>Only the sermon</b><small>It comes out of My sermons. The rest of your work stays.</small></span></label>
+      <label class="fiplace"><input type="radio" name="drop" value="all"><span><b>All my work on it</b><small>Your first impressions, your post and what you shared go too.</small></span></label>
+    </fieldset>
+    <div id="dropList" aria-live="polite"></div>
+    <p class="err" id="dropErr" aria-live="polite"></p>
+    <div class="row"><button class="btn main" type="submit" id="dropGo">Delete sermon</button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
 <dialog id="sureDialog" aria-labelledby="sureTitle">
   <form method="dialog" novalidate>
     <h2 id="sureTitle"></h2>
@@ -524,6 +545,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=25"></script>
+<script type="module" src="/app.js?v=26"></script>
 </body>
 </html>

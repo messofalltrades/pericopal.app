@@ -253,11 +253,18 @@ export function impressions(site) {
 
   // ---- who can see it ----
   const LOCK = '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>', GLOBE = '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5z"/>';
-  function who(open, ...words) {
-    const s = el("span", open ? "fiwho pub" : "fiwho");
-    s.append(svg(open ? GLOBE : LOCK), " ");
+  const PEOPLE = '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17.8 13.9c2 .8 3.2 2.6 3.2 5.1"/>';
+  function who(picture, ...words) {
+    const s = el("span", picture === LOCK ? "fiwho" : "fiwho pub");
+    s.append(svg(picture), " ");
     s.append(...words);
     return s;
+  }
+  const isShared = (reading, url) => !!reading?.rkey && !!url && site.hasLink(reading.rkey, url);
+  // A line for each: only them, or anyone on Leaflet, and then whoever opens this reading on Pericopal.
+  function audience(url, where, reading) {
+    if (!url) return [who(LOCK, "Private, only you can see this")];
+    return [who(GLOBE, `Public on ${where}`), ...(isShared(reading, url) ? [who(PEOPLE, "Shared on Pericopal")] : [])];
   }
 
   // ---- which sermon they belong to ----
@@ -291,36 +298,107 @@ export function impressions(site) {
         if (!ref || !versesOf(ref) || !base || !v.publishedAt) return [];
         try {
           const url = new URL(base.replace(/\/+$/, "") + (v.path || ""));
-          return url.protocol !== "https:" ? [] : [{ uri, ref: ref.trim(), when: Date.parse(v.publishedAt), url: url.href,
+          return url.protocol !== "https:" ? [] : [{ uri, title: v.title.trim(), ref: ref.trim(), when: Date.parse(v.publishedAt), url: url.href, source: pub?.name || "Leaflet",
             where: /(^|\.)leaflet\.pub$/.test(url.hostname) || (pub && byLeaflet(pub)) ? "Leaflet" : url.hostname }];
         } catch (e) { return []; }
       });
     }).catch(e => { console.warn("Earlier posts can't be loaded right now", e); if (posts === mine) posts = null; });
   }
-  // `own` is the one they're looking at, or the one behind the sermon.
+  // `own` is the one they're looking at, or the one behind the sermon. Newest first.
   function earlierOn(ref, own, before) {
     const kept = Object.values(store().entries).filter(e => begun(e) && (!own || keyOf(e) !== keyOf(own)));
     const uris = new Set([...kept, own].map(e => e?.post?.uri).filter(Boolean));
-    const list = [
-      ...kept.filter(e => sameText(e.ref, ref)).map(e => ({ when: startOf(e), ref: e.ref, base: e.base, href: addressOf(e, e.done ? "page" : ""), who: e.post ? who(true, "Public on Leaflet") : who(false, "Private") })),
-      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && sameText(p.ref, ref)).map(p => ({ ...p, href: p.url, away: true, who: who(true, `Public on ${p.where}`) }))
+    return [...kept.filter(e => sameText(e.ref, ref)).map(asRow),
+      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && sameText(p.ref, ref)).map(p => ({ ...p, key: `fi:${p.uri}`, href: p.url, away: true }))
     ].filter(x => x.when <= before).sort((a, b) => b.when - a.when);
-    if (!list.length) return null;
-    const box = el("section", "fiothers"), ul = el("ul", "rows");
-    list.forEach(x => {
-      const li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
-      a.href = x.href;
-      if (x.away) { a.target = "_blank"; a.rel = "noopener"; }
-      src.append(x.ref, x.base ? ` · for ${x.base.slice(11)}` : "", " · ", x.who);
-      main.append(el("span", "title", longDate(x.when)), src);
-      a.append(main, svg(forward));
-      li.append(a);
-      ul.append(li);
-    });
-    box.append(el("h3", "sec", "Your earlier first impressions"), ul);
-    return box;
   }
-  const earlierFor = s => s.text ? earlierOn(s.text, ofSermon(s), Date.parse(s.date) + 864e5) : null;
+  const asRow = e => ({ key: `fi:${keyOf(e)}`, title: titleOf(e), source: e.post ? e.post.name || "Leaflet" : "Pericopal", when: startOf(e), ref: e.ref,
+    part: e.done ? "" : `${answered(e)} of 9 answered`, href: addressOf(e, e.done ? "page" : ""), url: e.post?.url, where: "Leaflet", post: e.done && !e.post ? addressOf(e, "post") : null });
+
+  // ---- one set of first impressions, as a row like any other resource ----
+  // `reading` is the one it can be shared on. This sermon's own has the gold edge and its own title.
+  // On the finished page the rows are plain, with nothing behind three dots.
+  function fiRow(x, reading, { star, plain, base } = {}) {
+    const title = star ? "My First Impressions" : x.title, li = el("li", star ? "res star" : "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
+    a.href = x.href;
+    if (x.away) { a.target = "_blank"; a.rel = "noopener"; }
+    src.append(el("b", null, x.source), [``, longDate(x.when), x.part].filter((s, i) => !i || s).join(" · "));
+    main.append(el("span", "title", title), src, ...audience(x.url, x.where, reading));
+    a.append(main);
+    li.append(a);
+    if (plain) return li;
+    const saved = x.url && base ? site.savedButton(x.url, title, base) : null, canShare = x.url && reading?.rkey && reading.open !== false;
+    const side = el("div", "side"), open = site.more() === x.key;
+    if (saved) side.append(saved);
+    if (x.url || x.post) {
+      const dots = button("icon", null, () => { site.more(open ? null : x.key); site.redraw(`${x.key}:more`); });
+      dots.innerHTML = site.ICONS.dots;
+      dots.dataset.key = `${x.key}:more`;
+      dots.setAttribute("aria-label", `More: ${title}, ${longDate(x.when)}`);
+      dots.setAttribute("aria-expanded", String(open));
+      side.append(dots);
+    }
+    li.append(side);
+    if (!open || !(x.url || x.post)) return li;
+    const acts = el("div", "acts");
+    if (x.url) {
+      const word = site.sharesByMenu() ? "Share" : "Copy link", b = button("icon", null, () => site.shareLink(b, x.url, title));
+      b.innerHTML = site.ICONS.share;
+      b.setAttribute("aria-label", `${word}: ${title}`);
+      if (!site.sharesByMenu()) b.title = word;
+      acts.append(b);
+    }
+    if (canShare) {
+      const on = isShared(reading, x.url), key = site.shareKey(x.url), busy = site.isBusy(key);
+      const b = button(on ? "main" : "", busy ? "One moment…" : on ? "Shared. Tap to undo" : "Share on Pericopal", () =>
+        site.toggleShare(reading.rkey, x.url, { title: x.title, siteName: x.source, description: `First impressions on ${x.ref}` }));
+      b.dataset.key = key;
+      if (busy) b.setAttribute("aria-busy", "true");
+      b.setAttribute("aria-label", `${on ? "Shared on Pericopal. Tap to undo" : "Share on Pericopal"}: ${title}`);
+      acts.append(b);
+    }
+    if (x.post) {
+      const go = link("Post to Leaflet", x.post);
+      go.className = "btn";
+      acts.append(go);
+    }
+    li.append(acts);
+    return li;
+  }
+  const rowsOf = lis => { const ul = el("ul", "rows"); ul.append(...lis); return ul; };
+  // In My resources. `t` is the text of the sermon, or the open reading if there's none. This sermon's
+  // own comes first once it's finished. The rest are earlier ones on the same text, and the open
+  // reading's if that's another of the day's readings.
+  function forMine(t, s, base, here) {
+    const own = (t.rkey && entryOf(t)) || (s && ofSermon(s)) || null, list = earlierOn(t.ref, own, Date.parse(base.slice(0, 10)) + 864e5).map(x => [x, t]);
+    const other = here && here.rkey !== t.rkey ? entryOf(here) : null;
+    if (other?.done && !list.some(([x]) => x.key === asRow(other).key)) list.unshift([asRow(other), here]);
+    const first = own?.done ? asRow(own) : null, all = [first, ...list.map(([x]) => x)].filter(Boolean);
+    return { n: all.length, urls: all.map(x => x.url).filter(Boolean),
+      top: first && rowsOf([fiRow(first, t, { star: true, base })]),
+      rest: list.length ? rowsOf(list.map(([x, reading]) => fiRow(x, reading, { base }))) : null };
+  }
+
+  // ---- when the whole sermon is deleted ----
+  // The ones recorded in this browser for that service, whichever of its readings they're on. `stay`
+  // counts posts that can't be deleted from here: from another account, or made in another browser,
+  // where the answers are too.
+  function workOn(s) {
+    const own = ofSermon(s), all = Object.values(store().entries), near = 120 * 864e5;
+    const mine = all.filter(e => (begun(e) || e.done || e.post) && (e.base === s.base || (own && keyOf(e) === keyOf(own))));
+    const away = e => !!e.post && e.post.uri.split("/")[2] !== did(), known = new Set(all.map(e => e.post?.uri));
+    const others = s.text ? (posts?.list || []).filter(p => !known.has(p.uri) && plainRef(p.ref) === plainRef(s.text) && Math.abs(p.when - Date.parse(s.date)) <= near) : [];
+    return { entries: mine.filter(e => !away(e)), stay: mine.filter(away).length + others.length };
+  }
+  async function dropPost(e) {
+    await site.call("com.atproto.repo.deleteRecord", { repo: did(), collection: DOC, rkey: e.post.uri.split("/").pop() });
+    posts = null;
+    change(s => { const x = s.entries[keyOf(e)]; if (x) x.post = null; });
+  }
+  function dropEntries(entries) {
+    change(s => { for (const e of entries) delete s.entries[keyOf(e)]; });
+    if (on && entries.some(e => keyOf(e) === on.key)) on = null;
+  }
 
   // ---- the rows that lead here ----
   let justHidden = null; // the text whose row was hidden a moment ago, so it can be undone
@@ -421,20 +499,19 @@ export function impressions(site) {
   // until they've picked one. Starting it picks that text, the way saving a resource does.
   function forReading(r, base) {
     const e = entryOf(r), s = site.sermonFor(base);
-    if (e?.done) return { top: null, hidden: [], mine: mineRow(e) };
-    if (!begun(e) && (site.accountState() === "wait" || base.slice(0, 10) < site.today() || (s?.text && plainRef(s.text) !== plainRef(r.ref)))) return { top: null, hidden: [], mine: null };
+    if (e?.done) return { top: null, hidden: [] }; // it's in My resources
+    if (!begun(e) && (site.accountState() === "wait" || base.slice(0, 10) < site.today() || (s?.text && plainRef(s.text) !== plainRef(r.ref)))) return { top: null, hidden: [] };
     const out = offer(idOf(base.slice(0, 10), r.ref), e, r.ref, addressOf(r), s?.text ? "" : "Adds to My sermons");
     if (!site.me() && !begun(e)) out.top?.querySelectorAll("a").forEach(a => a.addEventListener("click", ev => {
       ev.preventDefault();
       site.askSignIn("Sign in to record first impressions. They go with your sermon on this text.");
     }));
-    return { ...out, mine: null };
+    return out;
   }
-  // On a sermon's own page. A past sermon only shows what was recorded.
+  // On a sermon's own page, until they're finished. A past sermon only shows what was recorded.
   function forSermon(s) {
     const e = ofSermon(s);
-    if (e?.done) return mineRow(e);
-    if (!s.text || (!e && s.date < site.today())) return null;
+    if (e?.done || !s.text || (!e && s.date < site.today())) return null;
     return offer(idOf(s.date, s.text), e, s.text, `#fi/s/${s.rkey}`).top;
   }
   // At the top of My sermons: the next sermon that doesn't have them yet.
@@ -454,9 +531,8 @@ export function impressions(site) {
       others.forEach(e => {
         const li = el("li", "res"), a = el("a"), main = el("span", "main");
         a.href = addressOf(e, e.done ? "page" : "");
-        const src = el("span", "src", `${whenOf(e)} · ${e.done ? "" : `${answered(e)} of 9 answered · `}`);
-        src.append(e.post ? who(true, "Public on Leaflet") : who(false, "Private"));
-        main.append(el("span", "title", e.ref), src);
+        main.append(el("span", "title", e.ref), el("span", "src", `${whenOf(e)}${e.done ? "" : ` · ${answered(e)} of 9 answered`}`),
+          ...audience(e.post?.url, "Leaflet", e));
         a.append(main, svg(forward));
         li.append(a);
         ul.append(li);
@@ -473,17 +549,6 @@ export function impressions(site) {
     }));
     return out;
   }
-  function mineRow(e) {
-    const ul = el("ul", "rows"), li = el("li", "res"), a = el("a"), main = el("span", "main"), src = el("span", "src");
-    a.href = addressOf(e, "page");
-    src.append(e.post ? who(true, "Public on Leaflet") : who(false, "Private, only you can see this"));
-    main.append(el("span", "title", "My First Impressions"), src);
-    a.append(main, svg(forward));
-    li.append(a);
-    ul.append(li);
-    return ul;
-  }
-
   // ---- one text ----
   let on = null; // { key, target, entry, text, failed }
   let parked = false; // waiting for the sign-in to load before opening one
@@ -806,8 +871,11 @@ export function impressions(site) {
     // remembered for the next text. Leaflet shows the author itself, so a post leaves it out.
     const by = el("div", "fiby"), name = field("", "Your name", byOf(entry), "Add your name", v => { save({ by: v }); change(s => { s.by = v.trim(); }); }, true);
     by.append(el("span", null, "By"), name);
-    const seen = el("p", "fiseen");
-    seen.append(entry.post ? who(true, "Public. Anyone can read it on ", link("Leaflet", entry.post.url, true), ".") : who(false, "Private. Only you can see this."));
+    const seen = el("p", "fiseen"), page = on;
+    const drawSeen = () => seen.replaceChildren(...(entry.post ? [who(GLOBE, "Public. Anyone can read it on ", link("Leaflet", entry.post.url, true), "."),
+      ...(isShared(entry, entry.post.url) ? [who(PEOPLE, `Shared on Pericopal, with the resources for ${entry.ref}.`)] : [])] : [who(LOCK, "Private. Only you can see this.")]));
+    drawSeen();
+    site.cards().then(() => { if (on === page) drawSeen(); });
     body.append(by, el("p", "fiwhen", whenOf(entry)), seen);
     signedIn = () => { if (entry.by === undefined && document.activeElement !== name) { name.value = byOf(entry); grow(name); } };
     if (site.useSample) body.append(sampleNote());
@@ -865,10 +933,14 @@ export function impressions(site) {
     const add = button("dash", "+ Add a section", () => { const x = { title: "", body: "" }; entry.extra.push(x); drawExtra(x, true); });
     // Below their own words, so an old answer never comes before a new first impression.
     const old = el("div"), of = on;
-    const drawOld = () => { const x = on === of && earlierOn(entry.ref, entry, startOf(entry)); old.textContent = ""; if (x) old.append(x); };
+    const drawOld = () => {
+      const list = on === of ? earlierOn(entry.ref, entry, startOf(entry)) : [];
+      old.className = list.length ? "fiothers" : "";
+      old.replaceChildren(...(list.length ? [el("h3", "sec", "Your earlier first impressions"), rowsOf(list.map(x => fiRow(x, entry, { plain: true })))] : []));
+    };
     body.append(add, old);
     drawOld();
-    loadPosts().then(drawOld);
+    Promise.all([loadPosts(), site.cards()]).then(drawOld);
     body.append(button("quiet", "Delete these first impressions", () => site.sure("Delete these first impressions?",
       entry.post ? "Your answers come out of this browser. The post on Leaflet stays up." : "Your answers come out of this browser. This can't be undone.", "Delete", async () => {
         const back = backTo(entry);
@@ -1092,7 +1164,7 @@ export function impressions(site) {
     draft.className = "btn";
     const edit = link("Edit post", addressOf(entry, "page"));
     edit.className = "btn quiet";
-    acts.append(edit, button("quiet", "Delete post", () => site.sure("Delete this post?", "It comes off Leaflet. Your answers stay in this browser.", "Delete post", async () => {
+    acts.append(edit, button("quiet", "Delete post", () => site.sure("Delete this post?", `It comes off Leaflet${site.isListed(p.url) ? " and Pericopal" : ""}. Your answers stay in this browser.`, "Delete post", async () => {
       if (!site.me()) return site.askSignIn("Sign in to delete your post.");
       if (p.uri.split("/")[2] !== did()) return toast("This was posted from another account. Sign in with that one to delete it.");
       const of = on;
@@ -1103,6 +1175,7 @@ export function impressions(site) {
           posts = null;
           change(s => { s.entries[of.key] = of.entry; });
         });
+        await site.unlist(p.url).catch(e => { console.error(e); if (!e.told) toast("The post is deleted, but its link is still on Pericopal. You can remove it under Resources."); });
         if (on === of) go("page");
         setTimeout(() => toast("Post deleted."), 50); // changing pages clears the last message
       } catch (e) { refused(e); }
@@ -1114,12 +1187,12 @@ export function impressions(site) {
       const draw = () => {
         part.textContent = "";
         const there = site.me() && site.hasLink(entry.rkey, p.url);
-        part.append(el("h3", null, "Let other pastors find it on Pericopal?"), el("p", null, `This adds the link to the resources for ${entry.ref}, with your name.`));
-        const b = button("", there ? "Added. Tap to undo" : "+ Add my link", async () => {
+        part.append(el("h3", null, there ? "Shared on Pericopal" : "Share it on Pericopal?"), el("p", null, there ? `The link is with the resources for ${entry.ref}, with your handle.` : `This adds the link to the resources for ${entry.ref}, with your handle, so others preparing that text can find it.`));
+        const b = button(there ? "main" : "", there ? "Shared. Tap to undo" : "Share on Pericopal", async () => {
           if (b.busy) return;
           if (!site.me()) return site.askSignIn("Sign in to add your link.");
           b.busy = true;
-          b.textContent = there ? "Removing…" : "Adding…";
+          b.textContent = "One moment…";
           try { await (there ? site.dropLink(entry.rkey, p.url) : site.addLink(entry.rkey, p.url, { title, siteName: p.name || "Leaflet", description: `First impressions on ${entry.ref}` })); }
           catch (e) { refused(e); }
           draw();
@@ -1127,6 +1200,7 @@ export function impressions(site) {
         part.append(b);
       };
       draw();
+      site.cards().then(draw);
       body.append(part);
     }
     const back = link(`Back to ${entry.ref}`, backTo(entry));
@@ -1153,5 +1227,5 @@ export function impressions(site) {
     if (parked && site.accountState() !== "wait" && ADDRESS.test(location.hash)) { parked = false; site.again(); }
     if (/\/page$/.test(location.hash) && on) signedIn?.();
   }
-  return { show, account, forReading, forSermon, earlierFor, loadPosts, next, rest, noteFor, STORE };
+  return { show, account, forReading, forMine, forSermon, loadPosts, next, rest, noteFor, workOn, dropPost, dropEntries, STORE };
 }
