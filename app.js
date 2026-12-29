@@ -1952,6 +1952,17 @@ async function showService(pack, rkey, keep) {
     await recsFor(texts.get(x.uri));
   }
 
+  // Everything listed for the service, the way one text's page lists it: its own links and the whole
+  // service's, then the other readings'. My resources counts from this, so the numbers are the same
+  // whichever reading is open.
+  async function listingOf(x) {
+    const out = new Map(), sets = await Promise.all([x.uri, pack.rec.uri, ...readings.filter(y => y.uri !== x.uri).map(y => y.uri)].map(uri => loadItems(uri)));
+    sets.forEach((got, i) => got.items.forEach(it => {
+      if (!it.sub && !out.has(markKey(it))) out.set(markKey(it), i > 1 ? { ...it, from: true } : it);
+    }));
+    return out;
+  }
+
   function top() {
     document.title = `${r.ref} · Pericopal`;
     const series = (pack.rec.value.description || "").match(/Series [ABC]\b/)?.[0];
@@ -2078,8 +2089,11 @@ async function showService(pack, rkey, keep) {
     if (!saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to share a link of your own."));
     else {
       // These are for their sermon, so what the rows say is about its text, not the open reading.
-      const t = credit(), as = new Map((t?.ref === r.ref && loaded ? [...loaded.list, ...loaded.extra] : []).map(it => [markKey(it), it]));
-      body.append(linkRows(saved.map(it => ({ ...it, listed: as.get(markKey(it)) })), { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
+      // The counts wait for the whole listing, so they never read low.
+      const t = credit(), x = myReading();
+      if (t && x && !t.listed) t.listing ||= listingOf(x).then(all => { t.listed = all; if (live() && held.tab === 1) keepFocus(resources); },
+        e => { console.warn("Save counts can't be loaded right now", e); t.listing = null; });
+      body.append(linkRows(saved.map(it => ({ ...it, listed: t?.listed?.get(markKey(it)) })), { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: t?.listed ? usesOf(sermons, t.ref) : null }, true));
     }
     if (fi.rest) body.append(fi.rest);
     if (!s) return;
