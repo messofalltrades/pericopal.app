@@ -753,7 +753,7 @@ export function impressions(site) {
   }
 
   // ---- the finished page ----
-  const grow = t => { t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; };
+  const grow = t => { if (t.closest(".fiwords")) return; t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; };
   let growers = [], signedIn = null;
   function field(cls, name, value, placeholder, write, oneLine) {
     const t = el("textarea", cls);
@@ -773,16 +773,17 @@ export function impressions(site) {
   // An answer as it will look: italics in place of the asterisks, until it's tapped to edit. The
   // styled words lie over the box and let every tap through to it.
   function wording(t) {
-    const wrap = el("div", "fiwords"), shown = el("div", "shown");
+    const wrap = el("div", "fiwords"), shown = el("div", "shown"), typed = el("div", "typed");
     shown.setAttribute("aria-hidden", "true");
     const draw = () => {
       const parts = italics(t.value);
       wrap.classList.toggle("styled", parts.some(w => w.italic));
       shown.replaceChildren(...parts.map(w => w.italic ? el("em", null, w.text) : w.text));
+      typed.textContent = `${t.value || t.placeholder}\u200b`; // so a new line at the end counts
     };
     t.addEventListener("input", draw);
     draw();
-    wrap.append(t, shown);
+    wrap.append(t, shown, typed);
     return wrap;
   }
   // Only a post has a subtitle, so it's asked for on the way to posting and can be changed after.

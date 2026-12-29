@@ -299,13 +299,21 @@
   #fi .page .t2 { width: 100%; margin: 20px 0 14px; padding: 0 0 8px; font-size: var(--heading); font-weight: 700; line-height: 1.3; border-bottom: 3px solid var(--gold); border-radius: 0; }
   /* What the person wrote stands out from what Pericopal asks: their words are on a card with the
      gold edge, and the questions are small and quiet above them. */
-  #fi .page .t3 { width: 100%; margin: 0 0 20px; padding: 12px 14px 12px 20px; background: var(--card); border: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--gold); }
-  #fi .page .fiextra .t3 { margin-bottom: 2px; }
-  .fiwords { position: relative; }
-  .fiwords .shown { display: none; position: absolute; inset: 0 0 auto; padding: 12px 14px 12px 20px; border: 1px solid transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
-  #fi .page .fiwords.styled .t3:not(:focus) { color: transparent; }
-  .fiwords.styled .t3:not(:focus) + .shown { display: block; }
-  @media (forced-colors: active) { .fiwords.styled .t3:not(:focus) + .shown { display: none; } }
+  #fi .page .t3 { width: 100%; margin: 0; padding: 12px 14px 12px 20px; background: var(--card); border: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--gold); }
+  /* The box and its words share one grid cell, so whichever words are showing set the box's height:
+     the styled ones, or while it's being edited an unseen copy of what's typed. Edit boxes don't take
+     the page's letter-spacing, so the copies don't either, or their lines would break differently. */
+  .fiwords { display: grid; margin: 0 0 20px; }
+  .fiextra .fiwords { margin-bottom: 2px; }
+  .fiwords > * { grid-area: 1 / 1; min-width: 0; }
+  .fiwords .shown, .fiwords .typed { padding: 12px 14px 12px 20px; border: 1px solid transparent; letter-spacing: normal; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+  .fiwords .typed { visibility: hidden; }
+  .fiwords .shown { display: none; }
+  @media not (forced-colors: active) {
+    #fi .page .fiwords.styled .t3:not(:focus) { color: transparent; }
+    .fiwords.styled .t3:not(:focus) ~ .shown { display: block; }
+    .fiwords.styled .t3:not(:focus) ~ .typed { display: none; }
+  }
   .fiextra, .figone { margin-bottom: 14px; }
   .figone { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: var(--small); color: var(--muted); }
   #fi .page h3 { margin: 0 0 6px; font-size: var(--small); font-weight: 400; line-height: 1.45; color: var(--muted); }
@@ -519,6 +527,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=21"></script>
+<script type="module" src="/dark/app.js?v=22"></script>
 </body>
 </html>
