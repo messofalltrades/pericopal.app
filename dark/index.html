@@ -356,8 +356,8 @@
   .person img { width: 100%; height: 100%; object-fit: cover; }
   .person b, .person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .person small { font-size: var(--tiny); color: var(--muted); }
-  #hosts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  #hosts label { position: relative; display: grid; place-items: center; min-height: 48px; padding: 4px 2px; text-align: center; overflow-wrap: anywhere;
+  #hosts { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+  #hosts label { position: relative; display: grid; place-items: center; min-height: 48px; padding: 4px 8px; text-align: center; overflow-wrap: anywhere;
                  background: var(--bg); border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; }
   #hosts input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   #hosts label:has(:checked) { font-weight: 700; border-color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); }
@@ -456,7 +456,7 @@
     <p class="err" id="signInErr" aria-live="polite"></p>
     <button class="btn main wide" type="submit" id="signInGo">Continue</button>
     <p>Use the account you already have on any Atmosphere app, such as Bluesky, Leaflet or Semble. You'll sign in on your account's own page, so Pericopal never sees your password.</p>
-    <p>What you save here is public, under your name. <a href="/dark/privacy.html">Privacy</a></p>
+    <p><a href="/dark/privacy.html">Pericopal's privacy page</a></p>
     <p class="other">New here? <button class="btn quiet" type="button" id="toNew">Create an account</button></p>
   </form>
 </dialog>
