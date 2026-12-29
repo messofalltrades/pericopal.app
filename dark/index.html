@@ -345,6 +345,8 @@
   dialog .shut { float: right; margin: -10px -10px 0 8px; }
   dialog .wide { display: block; width: 100%; min-height: 48px; margin: 0 0 14px; }
   dialog .other { margin: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  #signInDialog .opt { margin: 0 0 8px; }
+  #signInDialog .opt input { margin-left: 0; }
   #signInWhy:empty { display: none; }
   #signInDialog:has(#people:not([hidden])) #handle { margin-bottom: 0; border-radius: 6px 6px 0 0; }
   #people { margin: 0 0 12px; border: 1px solid var(--muted); border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; }
@@ -454,6 +456,7 @@
     <div id="people" role="listbox" aria-label="Accounts" hidden></div>
     <span class="sr" id="peopleSay" aria-live="polite"></span>
     <p class="err" id="signInErr" aria-live="polite"></p>
+    <label class="opt"><input type="checkbox" id="keepHandle" checked>Remember my handle</label>
     <button class="btn main wide" type="submit" id="signInGo">Continue</button>
     <p>Use the account you already have on any Atmosphere app, such as Bluesky, Leaflet or Semble. You'll sign in on your account's own page, so Pericopal never sees your password.</p>
     <p><a href="/dark/privacy.html">Pericopal's privacy page</a></p>
@@ -505,6 +508,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=17"></script>
+<script type="module" src="/dark/app.js?v=18"></script>
 </body>
 </html>
