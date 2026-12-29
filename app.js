@@ -396,43 +396,52 @@ function personRow(p, i) {
   row.addEventListener("click", () => pickPerson(p.handle));
   return row;
 }
-// Asks both searches. Once one has found someone, the other gets a moment more and no longer.
-function searchPeople(q, signal) {
-  return new Promise(done => {
-    const got = PEOPLE.map(() => null);
-    let left = got.length, timer = 0;
-    const finish = () => {
+// Asks both searches, and shows what they find: once both have answered, or a moment after the
+// first one finds someone, and then again when the slower one answers.
+function searchPeople(q, signal, show) {
+  const got = PEOPLE.map(() => null);
+  let left = got.length, timer = 0;
+  const list = () => {
+    // Taken in turn, so neither search crowds out the other.
+    const seen = new Set(), all = [0, 1, 2, 3, 4].flatMap(i => got.map(a => a?.[i])).filter(p => p?.handle && p.handle !== "handle.invalid" && !seen.has(p.did) && seen.add(p.did));
+    // "mark" finds mark.anything before markus.anything; otherwise the searches' own order stands.
+    const near = p => p.handle === q || p.handle.split(".")[0] === q ? 0 : 1;
+    return all.sort((a, b) => near(a) - near(b)).slice(0, 5);
+  };
+  PEOPLE.forEach(async (at, i) => {
+    try { got[i] = (await getJson(`${at}?limit=5&q=${encodeURIComponent(q)}`, { signal })).actors || []; }
+    catch (e) { if (!signal.aborted) console.warn("One account search didn't answer", e); }
+    if (!--left) {
       clearTimeout(timer);
-      // Taken in turn, so neither search crowds out the other.
-      const seen = new Set(), all = [0, 1, 2, 3, 4].flatMap(i => got.map(a => a?.[i])).filter(p => p?.handle && p.handle !== "handle.invalid" && !seen.has(p.did) && seen.add(p.did));
-      // "mark" finds mark.anything before markus.anything; otherwise the searches' own order stands.
-      const near = p => p.handle === q || p.handle.split(".")[0] === q ? 0 : 1;
-      const list = all.sort((a, b) => near(a) - near(b)).slice(0, 5);
-      if (got.every(Boolean)) peopleSeen.set(q, list);
-      done(list);
-    };
-    PEOPLE.forEach(async (at, i) => {
-      try { got[i] = (await getJson(`${at}?limit=5&q=${encodeURIComponent(q)}`, { signal })).actors || []; }
-      catch (e) { if (!signal.aborted) console.warn("One account search didn't answer", e); }
-      if (!--left) finish();
-      else if (got[i]?.length) timer = setTimeout(finish, 700);
-    });
+      if (got.every(Boolean)) peopleSeen.set(q, list());
+      show(list());
+    } else if (got[i]?.length) timer = setTimeout(() => show(list()), 700);
   });
 }
-async function findPeople() {
+function findPeople() {
   clearTimeout(peopleTimer);
   peopleAsk?.abort();
   const q = tidyHandle($("handle").value);
   if (q.length < 2 || /[@:/\s]$|^did:|^https?:|@/.test(q)) return clearPeople();
   const ask = peopleAsk = new AbortController();
-  const list = peopleSeen.get(q) || await searchPeople(q, ask.signal);
-  if (ask.signal.aborted || !$("signInDialog").open) return;
-  if (!list.length || (list.length === 1 && list[0].handle === q)) return clearPeople();
-  $("people").replaceChildren(...list.map(personRow));
-  $("people").hidden = false;
-  $("handle").setAttribute("aria-expanded", "true");
-  $("peopleSay").textContent = `${plural(list.length, "account")} to pick from`;
-  setActive(-1);
+  let shown = null;
+  const show = list => {
+    if (ask.signal.aborted || !$("signInDialog").open) return;
+    if (!shown) {
+      if (!list.length || (list.length === 1 && list[0].handle === q)) return clearPeople();
+      $("people").textContent = "";
+      $("people").hidden = false;
+      $("handle").setAttribute("aria-expanded", "true");
+      setActive(-1);
+    }
+    // Late ones go at the end, so nothing moves just as someone taps it.
+    const more = list.filter(p => !shown?.has(p.did));
+    if (!more.length) return;
+    shown ||= new Set();
+    for (const p of more) { $("people").append(personRow(p, shown.size)); shown.add(p.did); }
+    $("peopleSay").textContent = `${plural(shown.size, "account")} to pick from`;
+  };
+  if (peopleSeen.has(q)) show(peopleSeen.get(q)); else searchPeople(q, ask.signal, show);
 }
 $("handle").addEventListener("input", () => {
   clearTimeout(peopleTimer);
