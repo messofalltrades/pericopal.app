@@ -1071,7 +1071,7 @@ const didOf = uri => uri.split("/")[2];
 async function loadUses(pack) {
   const { base } = pack;
   const hidden = await hiddenPromise, sermons = new Map();
-  if (!hidden) return [];
+  if (!hidden) return null;
   const cards = (await backlinks(collUrl(rkeyOf(pack.rec.uri)), CARD, ".content.url"))
     .filter(u => didOf(u) !== DID && !hidden.accounts.has(didOf(u)));
   await settled(cards.slice(0, 100).map(async u => {
@@ -1094,6 +1094,7 @@ async function loadUses(pack) {
 // A saved resource counts for the text of the sermon it's in, whichever reading it's listed under:
 // address -> the accounts using it on this text.
 function usesOf(sermons, ref) {
+  if (!sermons) return null;
   const out = new Map();
   for (const s of sermons) if (s.text === ref) for (const k of s.keys) out.set(k, (out.get(k) || new Set()).add(s.did));
   return out;
@@ -1108,6 +1109,15 @@ function backers(it, ctx) {
   if (me && (iUse(it, ctx) || (ctx.logos && myRecs(it.card.content.url, ctx.logos).length))) who.add(me.did);
   who.delete(it.adder);
   return who.size;
+}
+// Everyone counted in "Saved by 3 people": whoever has the link in a sermon on this text, whoever
+// added it and whoever recommends it, each once. Pericopal's own account isn't a person. In My
+// resources, it.listed is the same link as the reading lists it, which knows who added it.
+function savedBy(it, ctx, fans) {
+  const as = it.listed || it, who = new Set([...others(ctx.uses, urlKey(it.card.content.url)), ...fans, as.adder, ...(as.from ? [] : as.savers)]);
+  if (iUse(it, ctx)) who.add(me.did);
+  who.delete(DID);
+  return who;
 }
 
 // ---- adding a link to a reading's open collection ----
@@ -1574,7 +1584,7 @@ function linkRow(it, ctx, canHide) {
   main.append(el("span", "title", title), src);
   if (desc) main.append(el("span", "desc", desc));
 
-  // Where it's listed if that's another reading, who added it, how many use it, and who
+  // Where it's listed if that's another reading, who added it, how many saved it, and who
   // recommends it, on one line. The last two are for this page's text.
   const note = el("span", "note"), say = text => note.append(note.childNodes.length ? ` · ${text}` : text);
   const canRecommend = !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
@@ -1586,8 +1596,9 @@ function linkRow(it, ctx, canHide) {
   fans.delete(it.adder);
   if (it.from) say(`From the ${it.from}`);
   if (again.includes(it.adder) || (it.from && it.adder !== DID)) { say("Added by "); byline(note, [it.adder]); }
-  const uses = others(ctx.uses, key).length;
-  if (uses) say(`Used in ${plural(uses + (iUse(it, ctx) ? 1 : 0), "sermon")}`);
+  // Shows once someone else has saved it, and waits for the counts so it never reads low.
+  const who = ctx.uses ? [...savedBy(it, ctx, fans)] : [];
+  if (who.some(d => d !== me?.did)) say(`Saved by ${who.length === 1 ? "1 person" : `${who.length} people`}`);
   if (fans.size) { say("Recommended by "); byline(note, [...fans]); }
   if (note.childNodes.length) main.append(note);
   a.append(main);
@@ -1865,8 +1876,8 @@ async function showService(pack, rkey, keep) {
     readings.find(x => x.code === "Go") || readings[0];
   if (held?.base !== base) moreFor = null;
   hold(pack, r.rkey);
-  let ctx, loaded, failed, sermons = [];
-  const usesReady = loadUses(pack).catch(e => { console.warn("Use counts can't be loaded right now", e); return []; }).then(all => sermons = all);
+  let ctx, loaded, failed, sermons = null; // null until the counts are in, or if they can't be loaded
+  const usesReady = loadUses(pack).catch(e => { console.warn("Save counts can't be loaded right now", e); return null; }).then(all => sermons = all);
 
   // Saving and recommending count for the text they're preaching, whichever reading is open. With
   // no text marked, recommending counts for the open one, which becomes their text if this starts
@@ -2008,8 +2019,8 @@ async function showService(pack, rkey, keep) {
     if (!saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to paste a link of your own."));
     else {
       // These are for their sermon, so what the rows say is about its text, not the open reading.
-      const t = credit();
-      body.append(linkRows(saved, { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
+      const t = credit(), as = new Map((t?.ref === r.ref && loaded ? [...loaded.list, ...loaded.extra] : []).map(it => [markKey(it), it]));
+      body.append(linkRows(saved.map(it => ({ ...it, listed: as.get(markKey(it)) })), { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
     }
     if (fi.rest) body.append(fi.rest);
     if (!s) return;
