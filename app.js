@@ -849,6 +849,17 @@ async function moveRecs(sermon) {
     await remove([c.uri]);
   }
 }
+// The Semble cards that can go along with these links. A card stays if it's in another collection,
+// has a note on Semble, or was there before these links were.
+function spareCards(links) {
+  const going = new Set(links.map(l => l.uri)), at = r => Date.parse(r.value.createdAt || r.value.addedAt) || 0;
+  const noted = new Set([...me.cards.values()].map(c => c.value?.parentCard?.uri).filter(Boolean)), cards = new Set();
+  for (const uri of new Set(links.map(l => l.value.card?.uri))) {
+    const card = me.cards.get(uri), uses = [...me.links.values()].filter(l => l.value?.card?.uri === uri);
+    if (card && !noted.has(uri) && uses.every(l => going.has(l.uri)) && at(card) > Math.min(...uses.map(at)) - 120000) cards.add(uri);
+  }
+  return cards;
+}
 const removeSermon = sermon => remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
 
 // ---- deleting a sermon ----
@@ -867,13 +878,7 @@ async function workFor(s) {
   const others = mySermons().filter(o => o.uri !== s.uri);
   const recs = [...me.conns.values()].filter(c => c.value?.connectionType === RECOMMEND && texts.has(c.value.target) &&
     !others.some(o => o.text === texts.get(c.value.target) && savedLinks(o, c.value.source).length));
-  // A card stays if it's in another collection, has a note on Semble, or was there before this.
-  const going = new Set([...added, ...saved].map(l => l.uri)), at = r => Date.parse(r.value.createdAt || r.value.addedAt) || 0;
-  const noted = new Set([...me.cards.values()].map(c => c.value?.parentCard?.uri).filter(Boolean)), cards = new Set();
-  for (const uri of new Set([...added, ...saved].map(l => l.value.card?.uri))) {
-    const card = me.cards.get(uri), uses = [...me.links.values()].filter(l => l.value?.card?.uri === uri);
-    if (card && !noted.has(uri) && uses.every(l => going.has(l.uri)) && at(card) > Math.min(...uses.map(at)) - 120000) cards.add(uri);
-  }
+  const cards = spareCards([...added, ...saved]);
   const real = saved.filter(l => !SEMBLE_COLL.test(me.cards.get(l.value.card?.uri)?.value?.content?.url || ""));
   return { ...fi, added, recs, saved: real.length, keep: real.filter(l => !cards.has(l.value.card?.uri)).length,
     records: [...added, ...recs, ...saved].map(r => r.uri).concat([...cards]) };
@@ -895,7 +900,7 @@ function workLines(w, all) {
   if (posts) out.push(posts > 1 ? `Your ${posts} posts on Leaflet` : "Your post on Leaflet");
   if (w.added.length) out.push(`${plural(w.added.length, "link")} you shared on Pericopal`);
   if (w.recs.length) out.push(plural(w.recs.length, "recommendation"));
-  if (w.saved) out.push(plural(w.saved, "saved resource") + (!all ? ", in your Semble library" : w.keep ? "" : ", here and in your Semble library"));
+  if (w.saved) out.push(plural(w.saved, "saved resource") + (all ? "" : ", in your account"));
   return out.length ? out : null;
 }
 let dropping = null; // { find, after, work, failed }
@@ -924,8 +929,8 @@ function drawDrop() {
   lines.forEach(x => ul.append(el("li", null, x)));
   box.append(el("p", "lab", all ? "This will be deleted:" : "This stays:"), ul);
   if (!all) return;
-  if (work.keep) box.append(el("p", null, work.saved === 1 ? "The saved resource stays in your Semble library, because you also saved it separately."
-    : `${work.keep === work.saved ? "The saved resources stay" : work.keep === 1 ? "1 of the saved resources stays" : `${work.keep} of the saved resources stay`} in your Semble library, because you also saved ${work.keep === 1 ? "it" : "them"} separately.`));
+  if (work.keep) box.append(el("p", null, work.saved === 1 ? "The saved resource stays in your account, because you also saved it separately."
+    : `${work.keep === work.saved ? "The saved resources stay" : work.keep === 1 ? "1 of the saved resources stays" : `${work.keep} of the saved resources stay`} in your account, because you also saved ${work.keep === 1 ? "it" : "them"} separately.`));
   if (work.stay) box.append(el("p", null, `${work.stay === 1 ? "A post" : `${work.stay} posts`} made in another browser or account can't be deleted from here, so ${work.stay === 1 ? "it stays" : "they stay"} up.`));
   box.append(el("p", null, "This can't be undone."));
 }
@@ -1128,7 +1133,7 @@ function askAdd(ctx) {
   titleFor = "";
   $("addTitle").textContent = ctx.justMine ? "Add to my resources" : "Add a resource";
   $("addSay").textContent = ctx.justMine
-    ? "It goes in your sermon and isn't listed for others here. Your sermon is still public on Semble, so please leave out anything personal or pastorally sensitive."
+    ? "It goes in your sermon. Links you save are technically public, but they'll only be shared on Pericopal if you choose to. Please leave out anything personal or pastorally sensitive."
     : `Everyone preaching ${ctx.title} will see it, with your name${ctx.base ? ", and it's saved to your sermon" : ""}. Please leave out anything personal or pastorally sensitive.`;
   $("addUrl").value = ""; $("addName").value = ""; $("addErr").textContent = "";
   $("addNameWrap").hidden = true;
@@ -1209,11 +1214,19 @@ onSubmit("addDialog", "addGo", "Adding…", async () => {
   redraw("add");
 });
 
-function removeAdded(it, ctx) {
-  sure("Remove your link?", "It comes off this page for everyone. It stays in your Semble library.", "Remove link",
-    () => tap(`del:${urlKey(it.card.content.url)}`, async () => {
+// The person's link comes off the reading, and out of their Semble library if nothing else uses it.
+async function removeAdded(it, ctx) {
+  const url = it.card.content.url;
+  try { await me.cardsReady(); } catch (e) { console.error(e); return toast("Your account didn't load. Check your connection and try again."); }
+  const mine = sermonFor(ctx.base), gone = spareCards(linksTo(ctx.uri, url)).size > 0;
+  sure("Remove your link?", gone ? "It comes off this page for everyone and is deleted from your account."
+    : `It comes off this page for everyone. ${mine && savedLinks(mine, url).length ? "It stays in My resources until you tap its check mark."
+      : "A copy stays in your account, because you also saved it separately."}`, "Remove link",
+    () => tap(`del:${urlKey(url)}`, async () => {
       await me.cardsReady();
-      await remove(linksTo(ctx.uri, it.card.content.url).map(l => l.uri));
+      const links = linksTo(ctx.uri, url), uris = links.map(l => l.uri), cards = [...spareCards(links)];
+      writeChecks(readChecks().filter(c => !uris.includes(c.link))); // or the Semble check could put it back
+      await remove([...uris, ...cards]);
     }));
 }
 
@@ -2242,7 +2255,7 @@ async function showSermon(rkey) {
     $("mineTitle").textContent = "Sermon not found";
     const p = el("p");
     p.append(link("See all my sermons", "#mine"));
-    body.append(el("p", "status", "It may have been deleted or renamed on Semble."), p);
+    body.append(el("p", "status", "It may have been deleted or renamed."), p);
     return;
   }
   $("mineTitle").textContent = "My sermons";
@@ -2280,7 +2293,7 @@ async function showSermon(rkey) {
     else body.append(el("p", "status", ready ? "No resources saved yet. Open the service and tap + on anything you want to keep." : "Loading what you've saved…"));
     if (fi.rest) body.append(fi.rest);
     if (cards.length) body.append(section("Find more", cards));
-    body.append(el("p", "seen", "Your text and saved resources are public on Semble. Your first impressions are private unless you post them."));
+    body.append(el("p", "seen", "Your text and saved resources are public. Your first impressions are private unless you post them."));
   };
   async function load() {
     const s = find();
