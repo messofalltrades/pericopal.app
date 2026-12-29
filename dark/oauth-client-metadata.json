@@ -1,0 +1,21 @@
+{
+  "client_id": "https://pericopal.app/dark/oauth-client-metadata.json",
+  "client_name": "Pericopal (test page)",
+  "client_uri": "https://pericopal.app/",
+  "logo_uri": "https://pericopal.app/avatar.png",
+  "policy_uri": "https://pericopal.app/dark/privacy.html",
+  "redirect_uris": [
+    "https://pericopal.app/dark/"
+  ],
+  "scope": "atproto repo:network.cosmik.card repo:network.cosmik.collection repo:network.cosmik.collectionLink repo:network.cosmik.connection repo:site.standard.document",
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "application_type": "web",
+  "dpop_bound_access_tokens": true
+}
