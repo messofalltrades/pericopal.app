@@ -1157,8 +1157,9 @@ async function servicePack(base) {
   return pack;
 }
 // A service's readings, in the order they're read. They share the service's date and day name.
-async function readingsOf(base) {
-  return (await loadColls()).filter(r => READING_NAME.test(r.value?.name || "") && serviceBase(r.value.name) === base)
+const readingsOf = async base => readingsIn(await loadColls(), base);
+function readingsIn(colls, base) {
+  return colls.filter(r => READING_NAME.test(r.value?.name || "") && serviceBase(r.value.name) === base)
     .map(r => ({ uri: r.uri, rkey: rkeyOf(r.uri), open: r.value.accessType === "OPEN",
       alt: / Alt /.test(r.value.name.slice(0, 7)), ...readingInfo(r.value.name, r.value.description) }))
     .sort((a, b) => a.alt - b.alt || READING_ORDER.indexOf(a.code) - READING_ORDER.indexOf(b.code));
@@ -2029,16 +2030,27 @@ function signedOutNote(body) {
   body.append(box);
 }
 
+// Where a sermon in the list opens: under the first tab, at its text with the resources below. With
+// no text marked, that's the Gospel. One on a typed text, or for a service Pericopal doesn't have,
+// can only open on its own page.
+function sermonHref(s, colls) {
+  const rs = readingsIn(colls, s.base);
+  const r = s.text ? rs.find(x => x.ref === s.text) : rs.find(x => x.code === "Go") || rs[0];
+  return r ? `#c/${r.rkey}` : `#s/${s.rkey}`;
+}
+
 function showMine() {
   const token = ++detailToken;
   showOnly("mine", "navMine");
   document.title = "My sermons · Pericopal";
   window.scrollTo(0, 0);
   const body = $("mineBody");
+  let colls = null; // Pericopal's collections, which say where each sermon opens
   renderOpen = () => {
     $("mineTitle").textContent = "My sermons";
     body.textContent = "";
     if (!me) { signedOutNote(body); if (accountState !== "wait") body.append(...impressions.rest([])); return; }
+    if (!colls) { body.append(el("p", "status", "Loading your sermons…")); return; }
     const all = mySermons(), t = today(), first = impressions.next(all);
     if (first) body.append(first);
     if (!all.length) {
@@ -2050,7 +2062,7 @@ function showMine() {
     }
     const card = s => {
       const li = el("li"), a = el("a");
-      a.href = `#s/${s.rkey}`;
+      a.href = sermonHref(s, colls);
       a.append(el("p", "title", s.label), el("p", "desc", s.text ? `${s.day} · ${fmtService(s.date)}` : fmtService(s.date)),
         el("p", "meta", [savedCount(s) ? `${savedCount(s)} saved` : "", impressions.noteFor(s)].filter(Boolean).join(" · ") || "Nothing saved yet"));
       if (s.text) a.insertAdjacentHTML("beforeend", RIBBON);
@@ -2064,7 +2076,11 @@ function showMine() {
     body.append(...impressions.rest(all));
   };
   renderOpen();
-  me?.cardsReady().then(() => { if (token === detailToken) renderOpen?.(); }, () => {});
+  const again = () => { if (token === detailToken) renderOpen?.(); };
+  // If the collections are slow or won't load, the list still shows.
+  Promise.race([loadColls(), new Promise(ok => setTimeout(ok, 5000, []))])
+    .catch(e => { console.warn(e); return []; }).then(got => { colls = got; again(); });
+  me?.cardsReady().then(again, () => {});
 }
 
 async function showSermon(rkey) {
