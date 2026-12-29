@@ -860,6 +860,12 @@ function spareCards(links) {
   }
   return cards;
 }
+// Takes links away, along with the cards nothing else uses.
+async function dropLinks(links) {
+  const uris = links.map(l => l.uri), cards = [...spareCards(links)];
+  writeChecks(readChecks().filter(c => !uris.includes(c.link))); // or the Semble check could put one back
+  await remove([...uris, ...cards]);
+}
 const removeSermon = sermon => remove([...linksIn(sermon.uri).map(l => l.uri), sermon.uri]);
 
 // ---- deleting a sermon ----
@@ -1009,21 +1015,32 @@ function redraw(key) {
 
 async function toggleSave(it, ctx) {
   if (!me) return askSignIn("Sign in to save this to your sermon.");
-  const url = it.card.content.url;
-  await tap(`save:${urlKey(url)}`, async () => {
-    const sermon = ctx.sermon ? mySermons().find(s => s.uri === ctx.sermon) : await ensureSermon(ctx);
+  const url = it.card.content.url, key = `save:${urlKey(url)}`;
+  const find = () => ctx.sermon ? mySermons().find(s => s.uri === ctx.sermon) : sermonFor(ctx.base), have = find();
+  if (have && savedLinks(have, url).length) return askUnsave(url, key, find, !!ctx.sermon);
+  await tap(key, async () => {
+    const sermon = ctx.sermon ? find() : await ensureSermon(ctx);
     await me.cardsReady();
-    const have = savedLinks(sermon, url).map(l => l.uri);
-    if (have.length) {
-      await remove(have);
-      // Taking back the only save takes back the sermon it started, unless they tapped the ribbon.
-      if (!ctx.sermon && !sermon.tapped && !savedCount(sermon)) await removeSermon(sermon);
-      $("live").textContent = "Removed from your sermon";
-    } else {
-      await saveTo(sermon, it);
-      $("live").textContent = `Saved to your sermon for ${sermon.day}`;
-    }
+    if (savedLinks(sermon, url).length) return; // tapped before the page knew it was saved
+    await saveTo(sermon, it);
+    $("live").textContent = `Saved to your sermon for ${sermon.day}`;
   });
+}
+// The check mark takes a link out of the sermon, and out of their account if nothing else uses it.
+function askUnsave(url, key, find, onPage) {
+  // Taking back the only save takes back the sermon it started, unless they tapped the ribbon.
+  const s = find(), links = savedLinks(s, url), alone = !onPage && !s.tapped && savedCount(s) === links.length;
+  sure("Remove from your sermon?", `It comes out of your sermon${spareCards(links).size ? " and is deleted from your account."
+    : sharedLinks(url).length ? ". The link you added stays in Resources for everyone."
+      : ". A copy stays in your account, because you also saved it separately."}${alone ? " It's the only thing you saved, so the sermon comes out of My sermons too." : ""}`, "Remove",
+    () => tap(key, async () => {
+      await me.cardsReady();
+      const sermon = find();
+      if (!sermon) return;
+      await dropLinks(savedLinks(sermon, url));
+      if (!onPage && !sermon.tapped && !savedCount(sermon)) await removeSermon(sermon);
+      $("live").textContent = "Removed from your sermon";
+    }));
 }
 
 // A recommendation is a Semble connection from the resource to the Logos link for the text the
@@ -1128,13 +1145,10 @@ function savedBy(it, ctx, fans) {
 // ---- adding a link to a reading's open collection ----
 let adding = null, titleFor = "";
 function askAdd(ctx) {
-  if (!me) return askSignIn(ctx.justMine ? "Sign in to keep your own links for this sermon." : "Sign in to add a link for others preaching this text.");
+  if (!me) return askSignIn("Sign in to add a link for others preaching this text.");
   adding = ctx;
   titleFor = "";
-  $("addTitle").textContent = ctx.justMine ? "Add to my resources" : "Add a resource";
-  $("addSay").textContent = ctx.justMine
-    ? "It goes in your sermon. Links are only shared on Pericopal if you choose to, but all links are technically public. So, please leave out anything personal or pastorally sensitive."
-    : `Everyone preaching ${ctx.title} will see it, with your name${ctx.base ? ", and it's saved to your sermon" : ""}. Please leave out anything personal or pastorally sensitive.`;
+  $("addSay").textContent = `Everyone preaching ${ctx.title} will see it, with your name${ctx.base ? ", and it's saved to your sermon" : ""}. Please leave out anything personal or pastorally sensitive.`;
   $("addUrl").value = ""; $("addName").value = ""; $("addErr").textContent = "";
   $("addNameWrap").hidden = true;
   $("addDialog").showModal();
@@ -1177,12 +1191,12 @@ $("addUrl").addEventListener("input", e => {
 onSubmit("addDialog", "addGo", "Adding…", async () => {
   const ctx = adding, url = readAddress();
   if (!url) return fail("addErr", "addUrl", "Paste a full web address, such as https://example.com/article.");
-  const key = urlKey(url), mine = sermonFor(ctx.base);
-  if (!ctx.justMine && ctx.keys().has(key)) return fail("addErr", "addUrl", "That link is already in the list.");
+  const key = urlKey(url);
+  if ((await ctx.keys()).has(key)) return fail("addErr", "addUrl", !ctx.base ? "That link is already in the list."
+    : `That link is already in Resources for ${ctx.title}. Tap + beside it to save it.`);
   const hidden = await hiddenPromise;
-  if (!ctx.justMine && hidden?.links.has(key)) return fail("addErr", "addUrl", "That link can't be added here.");
+  if (hidden?.links.has(key)) return fail("addErr", "addUrl", "That link can't be added here.");
   await me.cardsReady();
-  if (ctx.justMine && mine && savedLinks(mine, url).length) return fail("addErr", "addUrl", "That link is already in your sermon.");
   let meta = {};
   try { meta = await lookUp(url); } catch (e) {}
   const title = $("addName").value.replace(/\s+/g, " ").trim() || meta.title;
@@ -1191,14 +1205,14 @@ onSubmit("addDialog", "addGo", "Adding…", async () => {
   let note = "Added.";
   try {
     await inLine(async () => {
-    if (!ctx.justMine) await addToCollection(await getRecord(ctx.uri), url, meta);
+    await addToCollection(await getRecord(ctx.uri), url, meta);
     if (ctx.base) {
       try {
         const sermon = await ensureSermon(ctx);
         if (!savedLinks(sermon, url).length) await addToCollection(sermon.rec, url, meta);
-        note = ctx.justMine ? `Added to your sermon for ${sermon.day}.` : `Added, and saved to your sermon for ${sermon.day}.`;
+        note = `Added, and saved to your sermon for ${sermon.day}.`;
       } catch (e) {
-        if (e.told || ctx.justMine) throw e;
+        if (e.told) throw e;
         console.error(e);
         note = "Added, but it didn't save to your sermon.";
       }
@@ -1224,9 +1238,7 @@ async function removeAdded(it, ctx) {
       : "A copy stays in your account, because you also saved it separately."}`, "Remove link",
     () => tap(`del:${urlKey(url)}`, async () => {
       await me.cardsReady();
-      const links = linksTo(ctx.uri, url), uris = links.map(l => l.uri), cards = [...spareCards(links)];
-      writeChecks(readChecks().filter(c => !uris.includes(c.link))); // or the Semble check could put it back
-      await remove([...uris, ...cards]);
+      await dropLinks(linksTo(ctx.uri, url));
     }));
 }
 
@@ -2009,8 +2021,12 @@ async function showService(pack, rkey, keep) {
       b.addEventListener("click", () => { held.tab = i; moreFor = null; keepFocus(resources); });
       tabs.append(b);
     });
-    $("addBtn").hidden = !r.open && held.tab === 0;
-    $("addBtn").onclick = () => askAdd({ ...ctx, justMine: held.tab === 1 });
+    // Adding does the same thing from either tab: it's shared and saved. My resources is for their
+    // sermon, so from there it goes with that sermon's text, whichever reading is open.
+    const to = held.tab === 1 && myReading() || r;
+    $("addBtn").hidden = !to.open;
+    $("addBtn").onclick = () => askAdd(to === r ? ctx : { ...ctx, rkey: to.rkey, uri: to.uri, title: to.ref, ref: to.ref,
+      keys: () => loadItems(to.uri).then(got => new Set(got.items.map(markKey)), e => { console.warn(e); return new Set(); }) });
     body.textContent = "";
     const first = impressions.forReading(r, base);
     if (held.tab === 1) { mineHere(body, mine); return; }
@@ -2029,7 +2045,7 @@ async function showService(pack, rkey, keep) {
       body.append(el("p", "say", "Sign in to keep the resources you're using for this sermon."), row);
       return;
     }
-    if (!saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to paste a link of your own."));
+    if (!saved.length) body.append(el("p", "say", "Nothing saved yet. Tap + on any resource to keep it here, or Add to share a link of your own."));
     else {
       // These are for their sermon, so what the rows say is about its text, not the open reading.
       const t = credit(), as = new Map((t?.ref === r.ref && loaded ? [...loaded.list, ...loaded.extra] : []).map(it => [markKey(it), it]));
