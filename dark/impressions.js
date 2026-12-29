@@ -49,6 +49,21 @@ export function parseText(passages) {
 
 // ---- the finished page, as plain data that every format is made from ----
 const paras = s => (s || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
+// Words between *asterisks* are italic, as they are in a text message or a Markdown note. "2 * 3 * 4"
+// and "**" stay as typed. Plain text and Markdown keep the asterisks.
+export function italics(s) {
+  const out = [];
+  let at = 0;
+  for (const m of s.matchAll(/\*(?=[^\s*])([^*\n]*[^\s*])\*/g)) {
+    const end = m.index + m[0].length, touches = /[\p{L}\p{N}*]/u;
+    if (touches.test(s[m.index - 1] || "") || touches.test(s[end] || "")) continue;
+    if (m.index > at) out.push({ text: s.slice(at, m.index) });
+    out.push({ text: m[1], italic: true });
+    at = end;
+  }
+  if (at < s.length) out.push({ text: s.slice(at) });
+  return out;
+}
 export const titleOf = e => (e.title || "").trim() || `First Impressions on ${e.ref}`;
 // Whose words these are: what the person typed, or else their handle once they're signed in.
 let handle = "";
@@ -98,7 +113,7 @@ export function toHtml(o) {
   if (o.esv) out += `<p>(ESV) <a href="https://www.esv.org/">www.esv.org</a></p>`;
   for (const s of o.sections) {
     if (s.head) out += `<h2>${html(s.head)}</h2>`;
-    for (const x of s.items) out += (x.q ? `<h3>${html(x.q)}</h3>` : "") + x.paras.map(t => `<p>${html(t)}</p>`).join("");
+    for (const x of s.items) out += (x.q ? `<h3>${html(x.q)}</h3>` : "") + x.paras.map(t => `<p>${italics(t).map(w => w.italic ? `<em>${html(w.text)}</em>` : html(w.text)).join("")}</p>`).join("");
   }
   if (o.esv) out += `<p><small>${html(CREDIT)}</small></p>`;
   return out;
@@ -152,9 +167,19 @@ export function toLeaflet(o) {
     }
   }
   if (o.esv) text("(ESV) www.esv.org", [facet(6, 17, { $type: `${F}#link`, uri: "https://www.esv.org/" })], { textSize: "small" });
+  const words = t => {
+    let s = "";
+    const facets = [];
+    for (const w of italics(t)) {
+      const from = bytes(s);
+      s += w.text;
+      if (w.italic) facets.push(facet(from, bytes(s), { $type: `${F}#italic` }));
+    }
+    text(s, facets);
+  };
   for (const s of o.sections) {
     if (s.head) header(2, s.head);
-    for (const x of s.items) { if (x.q) header(3, x.q); x.paras.forEach(t => text(t)); }
+    for (const x of s.items) { if (x.q) header(3, x.q); x.paras.forEach(words); }
   }
   if (o.esv) text(CREDIT, null, { textSize: "small" });
   return { $type: "pub.leaflet.content", pages: [{ $type: "pub.leaflet.pages.linearDocument", blocks }] };
@@ -745,6 +770,21 @@ export function impressions(site) {
     growers.push(t);
     return t;
   }
+  // An answer as it will look: italics in place of the asterisks, until it's tapped to edit. The
+  // styled words lie over the box and let every tap through to it.
+  function wording(t) {
+    const wrap = el("div", "fiwords"), shown = el("div", "shown");
+    shown.setAttribute("aria-hidden", "true");
+    const draw = () => {
+      const parts = italics(t.value);
+      wrap.classList.toggle("styled", parts.some(w => w.italic));
+      shown.replaceChildren(...parts.map(w => w.italic ? el("em", null, w.text) : w.text));
+    };
+    t.addEventListener("input", draw);
+    draw();
+    wrap.append(t, shown);
+    return wrap;
+  }
   // Only a post has a subtitle, so it's asked for on the way to posting and can be changed after.
   function subtitleField() {
     const lab = el("label", "fisub");
@@ -792,7 +832,7 @@ export function impressions(site) {
       if (!has.length) return;
       body.append(field("t2", "Heading", entry.heads?.[g] || HEADS[g], HEADS[g], v => save({ heads: { ...entry.heads, [g]: v } }), true));
       has.forEach(i => body.append(el("h3", null, QUESTIONS[i]),
-        field("t3", QUESTIONS[i], entry.answers[i], "", v => save({ answers: { ...entry.answers, [i]: v } }))));
+        wording(field("t3", QUESTIONS[i], entry.answers[i], "", v => save({ answers: { ...entry.answers, [i]: v } })))));
     });
     const extras = el("div");
     const drawExtra = (x, focus) => {
@@ -812,7 +852,7 @@ export function impressions(site) {
         section.replaceWith(gone);
         undo.focus();
       });
-      section.append(head, text, remove);
+      section.append(head, wording(text), remove);
       extras.append(section);
       [head, text].forEach(grow);
       if (focus) head.focus();
@@ -873,7 +913,7 @@ export function impressions(site) {
         try {
           const blob = type === "md" ? new Blob([toText(o, true)], { type: "text/markdown" })
             : type === "txt" ? new Blob([toText(o)], { type: "text/plain" })
-            : await (await import("/export.js?v=3"))[type](o, CREDIT);
+            : await (await import("/export.js?v=4"))[type](o, CREDIT, italics);
           const a = el("a"), url = URL.createObjectURL(blob);
           a.href = url;
           a.download = `${o.title.replace(/[–—]/g, "-").replace(/:/g, ".").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "First Impressions"} ${new Date(startOf(entry)).toLocaleDateString("en-CA")}.${type}`;

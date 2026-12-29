@@ -26,7 +26,7 @@ function zip(files) {
     { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
 }
 
-export function docx(o, credit) {
+export function docx(o, credit, italics) {
   const run = (t, props) => t ? `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}<w:t xml:space="preserve">${xml(t)}</w:t></w:r>` : "";
   const p = (style, inner) => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}${inner}</w:p>`;
   const bit = b => (b.n ? run(`${b.n}\u00a0`, '<w:vertAlign w:val="superscript"/>') : "") + run(b.text, o.marks.has(b.v) ? '<w:u w:val="thick" w:color="C9A23A"/>' : "");
@@ -38,7 +38,7 @@ export function docx(o, credit) {
   if (o.esv) body += p("BibleText", run("(ESV) ") + `<w:hyperlink r:id="rId2">${run("www.esv.org", '<w:color w:val="2F4A8A"/><w:u w:val="single"/>')}</w:hyperlink>`);
   for (const s of o.sections) {
     if (s.head) body += p("Heading1", run(s.head));
-    for (const x of s.items) body += (x.q ? p("Heading2", run(x.q)) : "") + x.paras.map(t => p("", run(t))).join("");
+    for (const x of s.items) body += (x.q ? p("Heading2", run(x.q)) : "") + x.paras.map(t => p("", italics(t).map(w => run(w.text, w.italic ? "<w:i/>" : "")).join(""))).join("");
   }
   if (o.esv) body += p("Credit", run(credit));
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"', head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -62,7 +62,7 @@ export function docx(o, credit) {
 
 // ---- PDF ----
 // The site's two typefaces, plus one for Hebrew. Space Mono has no Greek, so Literata covers it.
-const FONTS = ["mono", "mono-bold", "book", "hebrew"];
+const FONTS = ["mono", "mono-bold", "mono-italic", "book", "hebrew"];
 let ready = null;
 function tools() {
   ready ||= Promise.all([import("./pdf/jspdf.js"), ...FONTS.map(async f => {
@@ -76,7 +76,7 @@ function tools() {
   ready.catch(() => { ready = null; });
   return ready;
 }
-export async function pdf(o, credit) {
+export async function pdf(o, credit, italics) {
   const [{ jsPDF }, ...data] = await tools();
   const doc = new jsPDF({ unit: "pt", format: "letter", compress: true, putOnlyUsedFonts: true });
   FONTS.forEach((f, i) => { doc.addFileToVFS(`${f}.ttf`, data[i]); doc.addFont(`${f}.ttf`, f, "normal", "normal", "Identity-H"); });
@@ -189,7 +189,7 @@ export async function pdf(o, credit) {
     }
     for (const x of s.items) {
       if (x.q) para(bold(x.q, 11), { lead: 16.5, before: 4, after: 3, keep: 18 });
-      x.paras.forEach((t, i) => para(mono(t), { lead: 17, after: i === x.paras.length - 1 ? 12 : 7 }));
+      x.paras.forEach((t, i) => para(italics(t).map(w => ({ text: w.text, font: w.italic ? "mono-italic" : "mono", size: 11 })), { lead: 17, after: i === x.paras.length - 1 ? 12 : 7 }));
     }
   }
   if (o.esv) para(mono(credit, 8, { color: "#5c574e" }), { lead: 12, before: 16 });

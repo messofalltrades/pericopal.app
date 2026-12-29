@@ -300,6 +300,11 @@
      gold edge, and the questions are small and quiet above them. */
   #fi .page .t3 { width: 100%; margin: 0 0 20px; padding: 12px 14px 12px 20px; background: var(--card); border: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--gold); }
   #fi .page .fiextra .t3 { margin-bottom: 2px; }
+  .fiwords { position: relative; }
+  .fiwords .shown { display: none; position: absolute; inset: 0 0 auto; padding: 12px 14px 12px 20px; border: 1px solid transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+  #fi .page .fiwords.styled .t3:not(:focus) { color: transparent; }
+  .fiwords.styled .t3:not(:focus) + .shown { display: block; }
+  @media (forced-colors: active) { .fiwords.styled .t3:not(:focus) + .shown { display: none; } }
   .fiextra, .figone { margin-bottom: 14px; }
   .figone { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: var(--small); color: var(--muted); }
   #fi .page h3 { margin: 0 0 6px; font-size: var(--small); font-weight: 400; line-height: 1.45; color: var(--muted); }
@@ -462,6 +467,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=21"></script>
+<script type="module" src="/app.js?v=22"></script>
 </body>
 </html>
