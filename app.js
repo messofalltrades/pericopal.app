@@ -1133,7 +1133,7 @@ function askAdd(ctx) {
   titleFor = "";
   $("addTitle").textContent = ctx.justMine ? "Add to my resources" : "Add a resource";
   $("addSay").textContent = ctx.justMine
-    ? "It goes in your sermon. Links you save are technically public, but they'll only be shared on Pericopal if you choose to. Please leave out anything personal or pastorally sensitive."
+    ? "It goes in your sermon. Links are only shared on Pericopal if you choose to, but all links are technically public. So, please leave out anything personal or pastorally sensitive."
     : `Everyone preaching ${ctx.title} will see it, with your name${ctx.base ? ", and it's saved to your sermon" : ""}. Please leave out anything personal or pastorally sensitive.`;
   $("addUrl").value = ""; $("addName").value = ""; $("addErr").textContent = "";
   $("addNameWrap").hidden = true;
