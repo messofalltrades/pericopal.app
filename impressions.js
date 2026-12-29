@@ -58,6 +58,19 @@ const byOf = e => (e.by ?? (store().by || (handle ? `@${handle}` : ""))).trim();
 const startOf = e => e.created || e.updated || Date.now();
 const longDate = ms => new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 const whenOf = e => longDate(startOf(e)) + (e.base ? ` · for ${e.base.slice(11)}` : "");
+// The line under a post's title, worded the way Joel words his own posts. The person can change it,
+// or clear it to leave it off. "Christmas 2" is written out as "the second Sunday after Christmas".
+const KIND = { OT: "the Old Testament text", R1: "the first reading", Ps: "the psalm", Ep: "the epistle text", Go: "the Gospel text" };
+const NTH = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(" ");
+const SEASON = { Advent: "of Advent", Christmas: "after Christmas", Epiphany: "after the Epiphany", Lent: "in Lent", Easter: "of Easter", Pentecost: "after Pentecost" };
+export function serviceInWords(base) {
+  const day = base.slice(11), [, season, n] = day.match(/^([A-Z][a-z]+) (\d{1,2})$/) || [], [y, m, d] = base.slice(0, 10).split("-").map(Number);
+  const nth = n > 20 ? NTH[n - 21] && `twenty-${NTH[n - 21]}` : NTH[n - 1];
+  const name = SEASON[season] && nth ? `the ${nth} Sunday ${SEASON[season]}`
+    : /^(Ascension|Baptism|Day of|Last Sunday|Martyrdom|Sunday of|Transfiguration)\b/.test(day) ? `the ${day}` : day;
+  return `${name}, ${new Date(y, m - 1, d).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}`;
+}
+export const subtitleOf = e => (e.subtitle ?? `This is the beginning step of my sermon work on ${KIND[e.code] || e.ref}${e.base ? ` for ${serviceInWords(e.base)}` : ""}.`).trim();
 export function outline(entry, text, esv) {
   const sections = [0, 1].map(g => ({
     head: (entry.heads?.[g] || "").trim() || HEADS[g],
@@ -67,7 +80,7 @@ export function outline(entry, text, esv) {
     const body = paras(x.body), head = (x.title || "").trim();
     if (body.length || head) sections.push({ head, items: [{ q: null, paras: body }] });
   }
-  return { title: titleOf(entry), line: [byOf(entry) && `By ${byOf(entry)}`, whenOf(entry)].filter(Boolean).join(" · "), text: text || [], marks: new Set(entry.marks || []), esv, sections };
+  return { title: titleOf(entry), subtitle: subtitleOf(entry), line: [byOf(entry) && `By ${byOf(entry)}`, whenOf(entry)].filter(Boolean).join(" · "), text: text || [], marks: new Set(entry.marks || []), esv, sections };
 }
 
 const SMALL = "⁰¹²³⁴⁵⁶⁷⁸⁹";
@@ -124,11 +137,15 @@ export function toLeaflet(o) {
       const facets = [];
       b.lines.forEach((l, i) => {
         s += (i ? "\n" : "") + "\u2003".repeat(l.depth);
+        let run = null; // one highlight runs through verses marked side by side, numbers included
         l.bits.forEach((x, j) => {
           s += (j ? " " : "") + (x.n ? `${raised(x.n)}\u00a0` : "");
           const from = bytes(s);
           s += x.text;
-          if (o.marks.has(x.v) && x.text) facets.push(facet(from, bytes(s), { $type: `${F}#underline` }));
+          if (!x.text) return;
+          if (!o.marks.has(x.v)) run = null;
+          else if (run) run.index.byteEnd = bytes(s);
+          else facets.push(run = facet(from, bytes(s), { $type: `${F}#highlight` }));
         });
       });
       add({ $type: "pub.leaflet.blocks.blockquote", plaintext: s, ...(facets.length ? { facets } : {}) });
@@ -473,9 +490,9 @@ export function impressions(site) {
       const s = site.mySermons().find(x => x.rkey === name.slice(2));
       if (!s?.text) { leave(s ? `#s/${s.rkey}` : "#mine"); return null; }
       const e = ofSermon(s);
-      if (e) return e;
+      if (e) return e.code || !e.rkey ? e : await site.readingById(e.rkey) || e;
       const r = (await site.readingsOf(s.base)).find(x => plainRef(x.ref) === plainRef(s.text));
-      return r ? { rkey: r.rkey, ref: r.ref, base: s.base } : { ref: s.text, mark: stamp(s.date), base: s.base };
+      return r ? { rkey: r.rkey, ref: r.ref, base: s.base, code: r.code } : { ref: s.text, mark: stamp(s.date), base: s.base };
     }
     if (name.startsWith("t/")) {
       const [text, mark] = name.slice(2).split("~"), t = { ref: decodeURIComponent(text).replace(/\s+/g, " ").trim(), ...(mark ? { mark } : {}) };
@@ -514,6 +531,7 @@ export function impressions(site) {
       const saved = store().entries[key];
       on = { key, target, text: null, failed: null,
         entry: saved || { ref: target.ref, base: target.base, ...(target.rkey ? { rkey: target.rkey } : { typed: target.ref, mark: target.mark }), answers: {}, marks: [], heads: {}, extra: [], at: 0, done: false, post: null } };
+      if (target.code) on.entry.code = target.code; // which reading it is, for a post's subtitle
     }
     site.showOnly("fi", null);
     document.title = `First impressions: ${on.entry.ref} · Pericopal`;
@@ -727,6 +745,12 @@ export function impressions(site) {
     growers.push(t);
     return t;
   }
+  // Only a post has a subtitle, so it's asked for on the way to posting and can be changed after.
+  function subtitleField() {
+    const lab = el("label", "fisub");
+    lab.append(el("span", null, "Subtitle"), field("", "Subtitle", subtitleOf(on.entry), "No subtitle", v => save({ subtitle: v }), true));
+    return lab;
+  }
   function drawPage() {
     const { entry } = on;
     box.textContent = "";
@@ -736,6 +760,7 @@ export function impressions(site) {
     questions.addEventListener("click", () => { entry.at = 9; });
     bar.append(questions, el("span", "fihint", "Tap any response to edit"));
     body.append(field("t1", "Title", titleOf(entry), `First Impressions on ${entry.ref}`, v => save({ title: v }), true));
+    if (entry.post) body.append(subtitleField());
     // Their name goes right under the title. Someone who isn't signed in can type one, and it's
     // remembered for the next text. Leaflet shows the author itself, so a post leaves it out.
     const by = el("div", "fiby"), name = field("", "Your name", byOf(entry), "Add your name", v => { save({ by: v }); change(s => { s.by = v.trim(); }); }, true);
@@ -907,7 +932,7 @@ export function impressions(site) {
   }
   function record(o, place, path, first) {
     const at = new Date().toISOString();
-    return { $type: DOC, title: o.title, site: place.uri || `https://leaflet.pub/p/${did()}`, path,
+    return { $type: DOC, title: o.title, ...(o.subtitle ? { description: o.subtitle } : {}), site: place.uri || `https://leaflet.pub/p/${did()}`, path,
       publishedAt: first || at, ...(first ? { updatedAt: at } : {}),
       content: toLeaflet(o) };
   }
@@ -936,6 +961,7 @@ export function impressions(site) {
   function drawPost(token) {
     const { entry } = on, mine = ++seen, still = () => mine === seen && site.live(token);
     box.textContent = "";
+    growers = [];
     whenText(() => {});
     const bar = el("div", "fibar line"), body = el("div", "fibody post"), foot = el("div", "fifoot");
     bar.append(link("← Your page", addressOf(entry, "page")));
@@ -968,7 +994,7 @@ export function impressions(site) {
         lab.append(i, s);
         set.append(lab);
       });
-      body.append(set);
+      body.append(set, subtitleField());
       if (alone) {
         const p = el("p", "fiwant", "Want one place for all your posts? ");
         p.append(link("Start a publication on Leaflet", "https://leaflet.pub/lish/createPub", true), ". Your publication will be displayed here when you come back.");
@@ -1000,6 +1026,7 @@ export function impressions(site) {
       });
       foot.append(el("p", "fiwarn", "Anyone can read this post. Leave out names and anything told to you in confidence."), send);
       box.append(foot);
+      growers.forEach(grow);
     }, e => {
       console.error(e);
       if (still()) { body.textContent = ""; body.append(el("p", "status", "Couldn't look up your publications. Please try again in a moment."), button("", "Try again", () => drawPost(token))); }

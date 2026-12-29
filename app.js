@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=18";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=19";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1953,7 +1953,7 @@ async function showSermon(rkey) {
 const readingUri = rkey => `at://${DID}/${COLL}/${rkey}`;
 async function readingById(rkey) {
   const rec = (await loadColls()).find(r => rkeyOf(r.uri) === rkey), info = rec && readingInfo(rec.value?.name, rec.value?.description);
-  return info ? { rkey, ref: info.ref, base: serviceBase(rec.value.name) } : null;
+  return info ? { rkey, ref: info.ref, base: serviceBase(rec.value.name), code: info.code } : null;
 }
 const impressions = startImpressions({
   $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,

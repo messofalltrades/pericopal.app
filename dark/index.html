@@ -325,6 +325,13 @@
   .fiplace b, .fiplace small { display: block; font-size: var(--small); color: var(--blue); }
   .fiplace small { font-size: var(--tiny); color: var(--muted); }
   .fiwant { margin: 16px 0 0; font-size: var(--small); }
+  .fisub { display: block; font-size: var(--small); }
+  .fisub span { display: block; color: var(--muted); }
+  #fi .fisub textarea { display: block; line-height: 1.45; resize: none; overflow: hidden; }
+  #fi .page .fisub { margin: 0 0 12px; }
+  .post .fisub { margin: 20px 0 0; }
+  .post .fisub span { margin: 0 0 6px; font-weight: 700; color: var(--ink); }
+  #fi .post .fisub textarea { width: 100%; padding: 10px 14px; font: inherit; line-height: 1.45; color: var(--ink); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
   .fititle { margin: 8px 0 12px; font-size: var(--small); }
   .fiopen { display: flex; gap: 8px; margin: 0 0 8px; }
   a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
@@ -507,6 +514,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/dark/app.js?v=19"></script>
+<script type="module" src="/dark/app.js?v=20"></script>
 </body>
 </html>
