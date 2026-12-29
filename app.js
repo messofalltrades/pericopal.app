@@ -177,8 +177,8 @@ const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cach
   accounts: new Set(j.hiddenAccounts || []), links: new Set((j.hiddenLinks || []).map(urlKey))
 })).catch(e => { console.error("Couldn't read community.json", e); return null; });
 
-// ---- the authors Joel keeps in authors.json, for links that don't come with a name ----
-// By web address. An empty name shows no author. If it can't be read, those rows just go without.
+// ---- authors for links that don't come with a name ----
+// authors.json lists them by web address. authors/collect.mjs adds 1517's every week. An empty name shows no author. If it can't be read, those rows just go without.
 let named = {};
 const namedPromise = getJson(new URL("authors.json", import.meta.url), { cache: "no-cache" }).then(j => {
   named = Object.fromEntries(Object.entries(j.authors || {}).map(([u, who]) => [urlKey(u), who]));
@@ -1536,7 +1536,8 @@ function sourceOf(url, siteName) {
 
 // Who wrote or preached it, if anyone is named. Concordia Theology lists every article under
 // "Editor" and opens the description with the real name: "By Robert Kolb Context Jesus has…".
-const BYLINE = /^[Bb]y (?:(?:Rev|Dr|Prof)\.? )*((?:\p{Lu}\. ?)*\p{Lu}[\p{L}'’-]+ (?:\p{Lu}\. ?)*(?:(?:[Vv]on|[Vv]an|[Dd]e|[Dd]er|St\.) )*\p{Lu}[\p{L}'’-]+(?:,? (?:Jr|Sr)\.)?),? /u;
+// (The M is for Leopoldo A. Sánchez M.)
+const BYLINE = /^[Bb]y (?:(?:Rev|Dr|Prof)\.? )*((?:\p{Lu}(?:\. ?| ))*\p{Lu}[\p{L}'’-]+ (?:\p{Lu}(?:\. ?| ))*(?:(?:[Vv]on|[Vv]an|[Dd]e|[Dd]er|St\.) )*\p{Lu}[\p{L}'’-]+(?:,? (?:Jr|Sr|M)\.)?),? /u;
 const NOT_A_NAME = /^(the )?(editors?|editorial (staff|team)|admin(istrator)?|staff|guest( (author|writer|contributor))?|unknown|anonymous)$/i;
 const letters = s => (s || "").toLowerCase().replace(/^the\s+|\.(org|com|net|edu)$|[^\p{L}\p{N}]/gu, "");
 function authorOf(url, m, desc) {

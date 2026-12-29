@@ -1,0 +1,43 @@
+# Every Tuesday afternoon, after the weekly build, this finds the authors of new 1517 links and
+# saves them in authors.json, which the site reads. No AI. To stop it: on GitHub, open Actions,
+# then Author names, then the three dots, then Disable workflow. To run it now: Run workflow.
+name: Author names
+on:
+  schedule:
+    - cron: "17 20 * * 2" # 3:17 pm in Detroit, 4:17 in summer
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["authors/**", ".github/workflows/authors.yml"]
+permissions:
+  contents: write # to save authors.json
+  pages: write # to ask GitHub to publish it
+concurrency: author-names
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # GitHub's own checkout, v7.0.1, held at that exact version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false # the script below never has the key to this repository
+      - name: Read the bylines
+        run: node authors/collect.mjs
+      - name: Save new names
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          changed="$(git status --porcelain)"
+          if [ -z "$changed" ]; then echo "No new names this time."; exit 0; fi
+          if [ "$changed" != " M authors.json" ]; then echo "Something besides authors.json changed, so nothing was saved: $changed"; exit 1; fi
+          git config user.name "Pericopal author names"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Author names: added from 1517" authors.json
+          git pull --rebase -q origin main
+          gh auth setup-git
+          git push -q origin HEAD:main
+          # A save made by a job doesn't publish the site by itself.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
