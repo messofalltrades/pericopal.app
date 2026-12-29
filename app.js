@@ -1845,7 +1845,9 @@ $("textMore").addEventListener("click", () => {
 new ResizeObserver(foldText).observe($("passageText")); // the typeface arriving, or the phone turning
 
 function hold(pack, rkey) {
-  held = { base: pack.base, rkey, tab: held?.base === pack.base ? held.tab : 0 };
+  // Another reading opens on Resources. My resources is the same on every reading, so staying on it
+  // looked as if what's there had been added to all of them.
+  held = { base: pack.base, rkey, tab: held?.base === pack.base && held.rkey === rkey ? held.tab : 0 };
   $("navService").textContent = fmtTab(pack.date);
   $("navService").href = `#c/${rkey || rkeyOf(pack.rec.uri)}`;
 }
