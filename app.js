@@ -1557,9 +1557,7 @@ async function showService(pack, rkey, keep) {
     document.title = `${r.ref} · Pericopal`;
     const series = (pack.rec.value.description || "").match(/Series [ABC]\b/)?.[0];
     $("serviceName").textContent = dayOf(base) + (series ? `, ${series}` : "");
-    const s = sermonFor(base), at = $("preach");
-    at.textContent = "";
-    if (s) at.append(link("Open my sermon", `#s/${s.rkey}`));
+    const s = sermonFor(base);
     const on = s?.text === r.ref, ribbon = $("ribbon");
     ribbon.setAttribute("aria-pressed", String(on));
     ribbon.setAttribute("aria-label", `My text: ${r.ref}`);
@@ -1652,13 +1650,13 @@ async function showService(pack, rkey, keep) {
     $("addBtn").onclick = () => askAdd({ ...ctx, justMine: held.tab === 1 });
     body.textContent = "";
     const first = impressions.forReading(r, base);
-    if (held.tab === 1) { if (first.mine) body.append(first.mine); mineHere(body, s); return; }
+    if (held.tab === 1) { if (first.mine) body.append(first.mine); mineHere(body); return; }
     if (first.top) body.append(first.top);
     if (!loaded) { body.append(el("p", "status", failed ? "Couldn't load the resources. Please try again in a moment." : "Loading resources…")); return; }
     body.append(all.length ? linkRows(all, ctx, false, first.hidden) : el("p", "status", "No resources for this reading yet."));
     if (!loaded.indexOk) body.append(el("p", "status", "Links other people have added can't be loaded right now."));
   }
-  function mineHere(body, s) {
+  function mineHere(body) {
     if (!me) {
       if (accountState === "wait") { body.append(el("p", "status", "Loading what you've saved…")); return; }
       const row = el("div", "row addrow");
@@ -1671,11 +1669,6 @@ async function showService(pack, rkey, keep) {
       // These are for their sermon, so what the rows say is about its text, not the open reading.
       const t = credit();
       body.append(linkRows(ctx.saved, { ...ctx, ref: t?.ref, logos: t?.logos, recs: t?.recs, uses: usesOf(sermons, t?.ref) }, true));
-    }
-    if (s) {
-      const p = el("p", "say");
-      p.append(link("Open my sermon", `#s/${s.rkey}`));
-      body.append(p);
     }
   }
   const draw = () => { top(); outside(); resources(); };
@@ -1817,14 +1810,17 @@ function signedOutNote(body) {
   body.append(box);
 }
 
-// Where a sermon in the list opens: under the first tab, at its text with the resources below. With
-// no text marked, that's the Gospel. One on a typed text, or for a service Pericopal doesn't have,
-// can only open on its own page.
+// Where a sermon opens: under the first tab, at its text with the resources below. With no text
+// marked, that's the Gospel. One on a typed text, or for a service Pericopal doesn't have, can only
+// open on its own page.
 function sermonHref(s, colls) {
   const rs = readingsIn(colls, s.base);
   const r = s.text ? rs.find(x => x.ref === s.text) : rs.find(x => x.code === "Go") || rs[0];
   return r ? `#c/${r.rkey}` : `#s/${s.rkey}`;
 }
+// If Pericopal's collections are slow or won't load, sermons still show, on their own pages.
+const collsSoon = () => Promise.race([loadColls(), new Promise(ok => setTimeout(ok, 5000, []))])
+  .catch(e => { console.warn(e); return []; });
 
 function showMine() {
   const token = ++detailToken;
@@ -1864,12 +1860,11 @@ function showMine() {
   };
   renderOpen();
   const again = () => { if (token === detailToken) renderOpen?.(); };
-  // If the collections are slow or won't load, the list still shows.
-  Promise.race([loadColls(), new Promise(ok => setTimeout(ok, 5000, []))])
-    .catch(e => { console.warn(e); return []; }).then(got => { colls = got; again(); });
+  collsSoon().then(got => { colls = got; again(); });
   me?.cardsReady().then(again, () => {});
 }
 
+// A sermon's own page, for the few that have no other. Any other sermon's address leads to its text.
 async function showSermon(rkey) {
   const token = ++detailToken;
   renderOpen = null;
@@ -1887,6 +1882,11 @@ async function showSermon(rkey) {
     body.append(el("p", "status", "It may have been deleted or renamed on Semble."), p);
     return;
   }
+  $("mineTitle").textContent = "My sermons";
+  body.append(el("p", "status", "Loading…"));
+  const href = sermonHref(find(), await collsSoon());
+  if (token !== detailToken) return;
+  if (!href.startsWith("#s/")) { location.replace(href); return; }
   $("mineBack").hidden = false;
   const ctx = { sermon: find().uri, logos: null, recs: null, credit: () => find()?.text === ctx.ref ? { ref: ctx.ref, logos: ctx.logos } : null };
   let items = [], pack = null, ready = false;

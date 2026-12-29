@@ -133,7 +133,6 @@
   /* ---- one service: the text, then its resources ---- */
   .svc { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; min-height: 44px; margin: -8px 0 4px; font-size: var(--small); }
   .svc p { margin: 0; font-weight: 700; }
-  #preach a { display: inline-flex; align-items: center; min-height: 44px; }
   #readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   #readings button { font: inherit; font-size: var(--small); letter-spacing: 0; line-height: 1.25; min-height: 46px; padding: 4px 2px; color: var(--blue);
                      background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
@@ -399,7 +398,7 @@
   <main id="service">
     <p class="status" id="serviceStatus">Loading…</p>
     <div id="serviceBody" hidden>
-      <div class="svc"><p id="serviceName"></p><div id="preach"></div></div>
+      <div class="svc"><p id="serviceName"></p></div>
       <div id="readings" role="group" aria-label="Readings"></div>
       <div class="refrow"><h2 id="ref"></h2><button type="button" id="ribbon" data-key="ribbon" aria-pressed="false"><span>My text</span><svg class="ribbon" viewBox="0 0 22 26" aria-hidden="true"><path d="M4 2h14v21l-7-6-7 6z"/></svg></button></div>
       <section id="text" aria-labelledby="ref">
