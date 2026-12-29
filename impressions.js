@@ -1011,7 +1011,7 @@ export function impressions(site) {
     if (!site.me()) {
       const waiting = site.accountState() === "wait";
       body.append(el("h2", "firef", "Post it on Leaflet"), el("p", waiting ? "status" : null, waiting ? "Signing you in…"
-        : "Sign in with your Bluesky account to post. Leaflet uses the same one."));
+        : "Sign in to post. Leaflet uses the same account."));
       if (!waiting) body.append(button("main", "Sign in", () => site.askSignIn("Sign in to post your first impressions on Leaflet.")));
       return;
     }
@@ -1065,7 +1065,7 @@ export function impressions(site) {
         send.textContent = "Post to Leaflet";
         send.removeAttribute("aria-busy");
       });
-      foot.append(el("p", "fiwarn", "Anyone can read this post. Leave out names and anything told to you in confidence."), send);
+      foot.append(el("p", "fiwarn", "Nothing is posted until you tap the button. Anyone can read this post. Leave out names and anything told to you in confidence."), send);
       box.append(foot);
       growers.forEach(grow);
     }, e => {

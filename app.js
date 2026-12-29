@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=21";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=22";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -14,6 +14,17 @@ const KNOWN_PDS = "https://brittlegill.us-west.host.bsky.network";
 const CONSTELLATION = "https://constellation.microcosm.blue";
 const SEMBLE_API = "https://api.semble.so/xrpc";
 const HANDLE_RESOLVER = "https://bsky.social";
+// Accounts by name or handle, on any host. Bluesky's search can miss a new account, and the
+// community-run one misses some older ones, so both are asked.
+const PEOPLE = ["https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead",
+  "https://typeahead.waow.tech/xrpc/tech.waow.typeahead.searchActors"];
+// Who can keep a new account. Any other host's accounts can sign in; these are only the ones offered to someone new.
+const HOSTS = [
+  { name: "Bluesky", at: "https://bsky.social", say: "The largest app in the ecosystem, a social app that started at Twitter. You'll be @you.bsky.social." },
+  { name: "Eurosky", at: "https://eurosky.social", say: "A nonprofit in the Netherlands. Americans can join too. You'll be @you.eurosky.social or @you.mu.social." },
+  { name: "selfhosted.social", at: "https://selfhosted.social", say: "A small, independent community. You'll be @you.selfhosted.social." },
+  { name: "Spark", at: "https://pds.sprk.so", say: "A video social app. You'll be @you.sprk.so." }
+];
 
 const CARD = "network.cosmik.card", COLL = "network.cosmik.collection",
   LINK = "network.cosmik.collectionLink", CONN = "network.cosmik.connection";
@@ -168,6 +179,8 @@ const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cach
 
 // ---- signing in ----
 const SUB_KEY = "@@atproto/oauth-client-browser(sub)";
+const NEW_KEY = "pericopal-new-account"; // someone left to make an account, and when
+const HANDLE_KEY = "pericopal-handle"; // the last handle used here, or empty when it should not be kept
 const framed = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
 let session = null;     // the OAuth session, once signed in
 let me = null;          // what's in the signed-in person's own account
@@ -218,6 +231,7 @@ async function signedIn(s) {
     await Promise.all([load(COLL, mine.colls), load(LINK, mine.links), load(CONN, mine.conns)]);
     if (session !== s) return;
     me = mine;
+    if (keptHandle() !== "" && !/^did:/.test(me.handle)) keepHandle(me.handle);
     accountState = "in";
   } catch (e) {
     if (session !== s) return;
@@ -255,40 +269,229 @@ async function signOut() {
   $("live").textContent = "Signed out";
 }
 
-function askSignIn(why) {
+function askSignIn(why, isNew) {
   if (framed) { toast("Open this page in its own tab to sign in."); return; }
   if (accountState === "wait") { toast("Still signing you in. Try again in a moment."); return; }
   if (accountState === "error") { toast("Your account didn't load. Open the menu and tap Try again."); return; }
-  $("signInWhy").textContent = why || "Keep track of the sermons you're working on, and share what helped.";
+  $("signInWhy").textContent = why || "";
   $("signInErr").textContent = "";
+  $("keepHandle").checked = keptHandle() !== "";
+  $("handle").value ||= isNew ? "" : keptHandle() || "";
+  clearPeople();
   $("signInDialog").showModal();
+  // On a phone the keyboard would cover "New here?", so it waits for a tap.
+  $(matchMedia("(pointer: fine)").matches ? "handle" : "signInTitle").focus();
 }
 
-// "@Joel.example " -> "joel.example"; a bare name is taken as a bsky.social one.
+// "@Joel.example " -> "joel.example"
 function tidyHandle(v) {
-  let h = v.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").trim().replace(/^@/, "");
-  if (/^did:/.test(h) || /^https?:\/\//.test(h)) return h;
-  h = h.toLowerCase();
-  return h && !h.includes(".") ? `${h}.bsky.social` : h;
+  const h = v.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").trim().replace(/^@/, "");
+  return /^did:/.test(h) || /^https?:\/\//.test(h) ? h : h.toLowerCase();
 }
 
-onSubmit("signInDialog", "signInGo", "Opening…", async () => {
+// Opens the account's own page. That site can take a while, and the library's own way of doing
+// this calls it a failure after five seconds, so the page goes there itself and keeps waiting.
+const SLOW = 20000;
+async function leaveFor(dialogId, input, options) {
+  const d = $(dialogId), stop = new AbortController();
+  let going = false;
+  const shut = () => { stop.abort(); if (going) window.stop(); };
+  d.addEventListener("close", shut, { once: true });
+  try {
+    const url = await (await oauth()).authorize(input, { ...options, signal: stop.signal, state: JSON.stringify({ hash: location.hash }) });
+    if (stop.signal.aborted) return "closed"; // they changed their mind while it was being looked up
+    going = true;
+    location.assign(url.href);
+    // Nothing below runs unless they come back with the Back button, close the box, or it's very slow.
+    return await new Promise(done => {
+      const t = setTimeout(done, SLOW, "slow");
+      const over = why => { clearTimeout(t); done(why); };
+      addEventListener("pageshow", e => { if (e.persisted) over("back"); }, { once: true });
+      stop.signal.addEventListener("abort", () => over("closed"), { once: true });
+    });
+  } catch (e) {
+    if (stop.signal.aborted) return "closed";
+    throw e;
+  } finally { d.removeEventListener("close", shut); }
+}
+
+onSubmit("signInDialog", "signInGo", "Taking you there…", async () => {
   const h = tidyHandle($("handle").value);
   if (!h) return fail("signInErr", "handle", "Enter your handle first.");
-  let client;
-  try { client = await oauth(); }
-  catch (e) { console.error(e); return fail("signInErr", "handle", "Sign-in couldn't start. Check your connection and try again."); }
+  if (h.includes("@")) return fail("signInErr", "handle", "That looks like an email address. Type your name or handle instead.");
+  if (!/[.:]/.test(h) || /\s/.test(h)) {
+    fail("signInErr", "handle", "Pick your account from the list, or type your whole handle, with its ending.");
+    findPeople();
+    return;
+  }
+  clearPeople();
+  noteNew(false);
+  keepHandle($("keepHandle").checked ? null : "");
   try {
-    // Leaves this page. The hash brings the person back to where they were.
-    await client.signInRedirect(h, { state: JSON.stringify({ hash: location.hash }) });
+    if (await leaveFor("signInDialog", h) === "slow") $("signInErr").textContent = "Your account's page is slow to open. Keep waiting, or try again.";
   } catch (e) {
     console.error(e);
     const lookup = /resolv|identity|handle/i.test(`${e?.name} ${e?.message}`);
     return fail("signInErr", "handle", lookup
       ? `Couldn't find an account called ${h}. Check the spelling.`
-      : "Sign-in didn't finish. Please try again.");
+      : "Sign-in couldn't start. Check your connection and try again.");
   }
 });
+
+// The handle is kept in this browser once a sign-in works, so next time takes one tap.
+function keptHandle() { try { return localStorage.getItem(HANDLE_KEY); } catch (e) { return null; } }
+function keepHandle(h) {
+  try {
+    if (h === null) { if (keptHandle() === "") localStorage.removeItem(HANDLE_KEY); }
+    else localStorage.setItem(HANDLE_KEY, h);
+  } catch (e) {}
+}
+$("keepHandle").addEventListener("change", () => keepHandle($("keepHandle").checked ? null : "")); // unticking forgets it right away
+$("handle").addEventListener("focus", () => { if ($("handle").value === keptHandle()) $("handle").select(); });
+
+// ---- accounts to pick from while someone types ----
+let peopleTimer = 0, peopleAsk = null, active = -1;
+const peopleSeen = new Map();
+
+function clearPeople() {
+  clearTimeout(peopleTimer);
+  peopleAsk?.abort();
+  $("people").hidden = true;
+  $("people").textContent = "";
+  $("peopleSay").textContent = "";
+  $("handle").setAttribute("aria-expanded", "false");
+  setActive(-1);
+}
+function setActive(n) {
+  active = n;
+  [...$("people").children].forEach((o, i) => { o.classList.toggle("on", i === n); o.setAttribute("aria-selected", String(i === n)); });
+  if (n < 0) $("handle").removeAttribute("aria-activedescendant");
+  else $("handle").setAttribute("aria-activedescendant", `person${n}`);
+}
+function pickPerson(handle) {
+  $("handle").value = handle;
+  $("signInErr").textContent = "";
+  clearPeople();
+  $("signInGo").focus();
+}
+function personRow(p, i) {
+  // Some people ask apps not to show them to anyone signed out, so only their handle is listed.
+  const labels = (p.labels || []).map(l => l.val), shy = labels.includes("!no-unauthenticated");
+  const name = !shy && p.displayName?.trim() || "";
+  const row = el("div", "person"), face = el("span", "face", ([...(name || p.handle)][0] || "").toUpperCase()), words = el("span");
+  row.id = `person${i}`;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", "false");
+  face.setAttribute("aria-hidden", "true");
+  if (!labels.length && /^https:\/\/cdn\.bsky\.app\/img\/avatar\//.test(p.avatar || "")) {
+    const img = el("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.addEventListener("load", () => face.replaceChildren(img));
+    img.src = p.avatar.replace("/img/avatar/", "/img/avatar_thumbnail/");
+  }
+  if (name) words.append(el("b", null, name));
+  words.append(el("small", null, `@${p.handle}`));
+  row.append(face, words);
+  row.addEventListener("click", () => pickPerson(p.handle));
+  return row;
+}
+// Asks both searches. Once one has found someone, the other gets a moment more and no longer.
+function searchPeople(q, signal) {
+  return new Promise(done => {
+    const got = PEOPLE.map(() => null);
+    let left = got.length, timer = 0;
+    const finish = () => {
+      clearTimeout(timer);
+      // Taken in turn, so neither search crowds out the other.
+      const seen = new Set(), all = [0, 1, 2, 3, 4].flatMap(i => got.map(a => a?.[i])).filter(p => p?.handle && p.handle !== "handle.invalid" && !seen.has(p.did) && seen.add(p.did));
+      // "mark" finds mark.anything before markus.anything; otherwise the searches' own order stands.
+      const near = p => p.handle === q || p.handle.split(".")[0] === q ? 0 : 1;
+      const list = all.sort((a, b) => near(a) - near(b)).slice(0, 5);
+      if (got.every(Boolean)) peopleSeen.set(q, list);
+      done(list);
+    };
+    PEOPLE.forEach(async (at, i) => {
+      try { got[i] = (await getJson(`${at}?limit=5&q=${encodeURIComponent(q)}`, { signal })).actors || []; }
+      catch (e) { if (!signal.aborted) console.warn("One account search didn't answer", e); }
+      if (!--left) finish();
+      else if (got[i]?.length) timer = setTimeout(finish, 700);
+    });
+  });
+}
+async function findPeople() {
+  clearTimeout(peopleTimer);
+  peopleAsk?.abort();
+  const q = tidyHandle($("handle").value);
+  if (q.length < 2 || /[@:/\s]$|^did:|^https?:|@/.test(q)) return clearPeople();
+  const ask = peopleAsk = new AbortController();
+  const list = peopleSeen.get(q) || await searchPeople(q, ask.signal);
+  if (ask.signal.aborted || !$("signInDialog").open) return;
+  if (!list.length || (list.length === 1 && list[0].handle === q)) return clearPeople();
+  $("people").replaceChildren(...list.map(personRow));
+  $("people").hidden = false;
+  $("handle").setAttribute("aria-expanded", "true");
+  $("peopleSay").textContent = `${plural(list.length, "account")} to pick from`;
+  setActive(-1);
+}
+$("handle").addEventListener("input", () => {
+  clearTimeout(peopleTimer);
+  peopleTimer = setTimeout(findPeople, 200);
+});
+$("handle").addEventListener("keydown", e => {
+  const n = $("people").hidden ? 0 : $("people").children.length;
+  if (!n || e.isComposing) return;
+  if (e.key === "ArrowDown") setActive((active + 1) % n);
+  else if (e.key === "ArrowUp") setActive(active <= 0 ? n - 1 : active - 1);
+  else if (e.key === "Enter" && active >= 0) $("people").children[active].click();
+  else if (e.key === "Escape") clearPeople();
+  else return;
+  e.preventDefault();
+});
+
+// ---- making an account ----
+const chosenHost = () => HOSTS.find(h => $("hosts").querySelector(`input[value="${h.name}"]`).checked);
+function showHost() {
+  $("hostSay").textContent = chosenHost().say;
+  $("newGo").textContent = `Continue to ${chosenHost().name}`;
+}
+HOSTS.forEach((h, i) => {
+  const lab = el("label"), radio = el("input");
+  radio.type = "radio"; radio.name = "host"; radio.value = h.name; radio.checked = !i;
+  radio.addEventListener("change", showHost);
+  const [first, ...rest] = h.name.split("."), name = el("span", null, first);
+  if (rest.length) name.append(el("wbr"), `.${rest.join(".")}`); // a long name breaks at its dot
+  lab.append(radio, name);
+  $("hosts").append(lab);
+});
+showHost();
+$("toNew").addEventListener("click", () => { $("signInDialog").close(); $("newErr").textContent = ""; $("newDialog").showModal(); $("newTitle").focus(); });
+$("toSignIn").addEventListener("click", () => { $("newDialog").close(); askSignIn(); });
+
+onSubmit("newDialog", "newGo", () => `Taking you to ${chosenHost().name}…`, async () => {
+  const host = chosenHost(), radios = [...$("hosts").querySelectorAll("input")];
+  radios.forEach(r => { r.disabled = true; });
+  noteNew(true);
+  try {
+    const how = await leaveFor("newDialog", host.at, { prompt: "create" });
+    if (how === "slow") $("newErr").textContent = `${host.name} is slow to open. Keep waiting, or try again.`;
+    else if (how) noteNew(false);
+  } catch (e) {
+    console.error(e);
+    noteNew(false);
+    fail("newErr", null, `Couldn't reach ${host.name}. Try again, or choose another.`);
+  } finally { radios.forEach(r => { r.disabled = false; }); showHost(); }
+});
+function noteNew(leaving) {
+  try { leaving ? localStorage.setItem(NEW_KEY, String(Date.now())) : localStorage.removeItem(NEW_KEY); } catch (e) {}
+}
+// True once, for someone who left to make an account in the last day.
+function wasNew() {
+  let at = 0;
+  try { at = Number(localStorage.getItem(NEW_KEY)); } catch (e) {}
+  noteNew(false);
+  return Date.now() - at < 864e5;
+}
 
 const HASH = /^#(c\/[a-z0-9]+|s\/[a-z0-9]+|mine|upcoming|past)$/i;
 function hashFrom(state) {
@@ -303,9 +506,17 @@ async function startSession() {
   if (!back && !hasStoredSession()) { drawAccount(); return; }
   accountState = "wait";
   drawAccount();
+  const made = back && wasNew();
   const failed = e => {
     console.error(e);
-    signedOut(!back ? "Please sign in again to keep saving."
+    // Making an account can take longer than the host waits (five minutes without a tap) or the
+    // library remembers a sign-in for (ten minutes).
+    const late = /expired/i.test(e?.params?.get?.("error_description") || "");
+    if (made && (late || e?.params?.get?.("error") !== "access_denied")) {
+      signedOut();
+      return askSignIn("If you finished making your account, sign in with your new handle.", true);
+    }
+    signedOut(late ? "That took too long, so the sign-in expired. Please try again." : !back ? "Please sign in again to keep saving."
       : e?.params?.get?.("error") === "access_denied" ? "Sign-in was cancelled."
       : "Sign-in didn't finish. Please try again.");
   };
@@ -318,7 +529,8 @@ async function startSession() {
   try {
     const result = await (await oauth()).init();
     home(result?.state);
-    if (result?.session) signedIn(result.session); else signedOut();
+    if (!result?.session) signedOut();
+    else signedIn(result.session).then(() => { if (made && me) toast(`Your account is ready. You're signed in as @${me.handle}.`); });
   } catch (e) {
     home(e?.state);
     failed(e);
@@ -881,21 +1093,22 @@ function fail(errId, fieldId, text) {
   if (fieldId) $(fieldId).focus();
 }
 function onSubmit(dialogId, goId, busyText, work) {
+  const LEAVING = ["signInDialog", "newDialog"]; // these can be closed while they wait
   const d = $(dialogId), go = $(goId);
   let working = false;
   d.querySelector("form").addEventListener("submit", async e => {
     e.preventDefault();
     if (working) return;
     working = true;
-    const label = go.textContent;
-    go.textContent = busyText;
+    const label = go.textContent, busy = typeof busyText === "function" ? busyText() : busyText;
+    go.textContent = busy;
     go.setAttribute("aria-busy", "true");
     d.querySelectorAll(".err").forEach(x => { x.textContent = ""; });
     try { await work(); }
-    finally { working = false; if (go.textContent === busyText) go.textContent = label; go.removeAttribute("aria-busy"); }
+    finally { working = false; if (go.textContent === busy) go.textContent = label; go.removeAttribute("aria-busy"); }
   });
-  d.addEventListener("cancel", e => { if (working && dialogId !== "signInDialog") e.preventDefault(); });
-  d.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => { if (!working || dialogId === "signInDialog") d.close(); }));
+  d.addEventListener("cancel", e => { if (working && !LEAVING.includes(dialogId)) e.preventDefault(); });
+  d.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => { if (!working || LEAVING.includes(dialogId)) d.close(); }));
   d.addEventListener("input", () => d.querySelectorAll(".err").forEach(x => { x.textContent = ""; }));
 }
 let sureWork = null;

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://cdn.bsky.app; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
 <title>Pericopal: resource collections for sermon prep</title>
 <meta name="description" content="Resource collections for sermon prep: the readings, past sermons, podcasts and commentary for each Sunday of the LSB three-year lectionary.">
 <meta property="og:title" content="Pericopal: resource collections for sermon prep">
@@ -357,6 +357,35 @@
 
   @media (hover: hover) and (pointer: fine) { .res:hover { background: var(--card); } .res .btn.icon:hover { background: var(--line); } }
   @media (min-width: 600px) { .res .side { flex-direction: row; align-items: center; } }
+
+  /* ---- signing in, and making an account ---- */
+  dialog h2:focus-visible { outline: none; }
+  dialog .shut { float: right; margin: -10px -10px 0 8px; }
+  dialog .wide { display: block; width: 100%; min-height: 48px; margin: 0 0 14px; }
+  dialog .other { margin: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  #signInDialog .opt { margin: 0 0 8px; }
+  #signInDialog .opt input { margin-left: 0; }
+  #signInWhy:empty { display: none; }
+  #signInDialog:has(#people:not([hidden])) #handle { margin-bottom: 0; border-radius: 6px 6px 0 0; }
+  #people { margin: 0 0 12px; border: 1px solid var(--muted); border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; }
+  .person { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; font-size: var(--small); line-height: 1.35; cursor: pointer; }
+  .person + .person { border-top: 1px solid var(--line); }
+  .person.on { background: var(--bg); box-shadow: inset 4px 0 0 var(--gold); }
+  @media (hover: hover) and (pointer: fine) { .person:hover { background: var(--bg); } }
+  .person .face { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; color: var(--bg); background: var(--blue); }
+  .person img { width: 100%; height: 100%; object-fit: cover; }
+  .person b, .person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person small { font-size: var(--tiny); color: var(--muted); }
+  #hosts { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+  #hosts label { position: relative; display: grid; place-items: center; min-height: 48px; padding: 4px 8px; text-align: center; overflow-wrap: anywhere;
+                 background: var(--bg); border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; }
+  #hosts input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  #hosts label:has(:checked) { font-weight: 700; border-color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); }
+  #hosts label:has(:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; }
+  #newDialog fieldset { margin: 0 0 12px; }
+  /* Room for the longest explanation, so the button under it stays put. */
+  #hostSay { min-height: 5.6em; line-height: 1.4; }
+  @media (min-width: 560px) { #hostSay { min-height: 4.2em; } }
 </style>
 </head>
 <body>
@@ -434,14 +463,34 @@
 
 <dialog id="signInDialog" aria-labelledby="signInTitle">
   <form method="dialog" novalidate>
-    <h2 id="signInTitle">Sign in with your Bluesky account</h2>
+    <button class="btn icon shut" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <h2 id="signInTitle" tabindex="-1">Sign in</h2>
     <p id="signInWhy"></p>
     <label class="lab" for="handle">Your handle</label>
-    <input type="text" id="handle" placeholder="you.bsky.social" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="signInErr">
+    <input type="text" id="handle" placeholder="Your name or handle" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"
+      role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="people" aria-describedby="signInErr">
+    <div id="people" role="listbox" aria-label="Accounts" hidden></div>
+    <span class="sr" id="peopleSay" aria-live="polite"></span>
     <p class="err" id="signInErr" aria-live="polite"></p>
-    <p>You'll approve this on your own account's page. Pericopal never sees your password, and it can't post to Bluesky or read your messages. It can publish your first impressions for Leaflet to show, only when you tap Post.</p>
-    <p>What you save or post is public, under your name. <a href="privacy.html">Privacy</a></p>
-    <div class="row"><button class="btn main" type="submit" id="signInGo">Continue</button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+    <label class="opt"><input type="checkbox" id="keepHandle" checked>Remember my handle</label>
+    <button class="btn main wide" type="submit" id="signInGo">Continue</button>
+    <p>Use the account you already have on any Atmosphere app, such as Bluesky, Leaflet or Semble. You'll sign in on your account's own page, so Pericopal never sees your password.</p>
+    <p><a href="privacy.html">Pericopal's privacy page</a></p>
+    <p class="other">New here? <button class="btn quiet" type="button" id="toNew">Create an account</button></p>
+  </form>
+</dialog>
+
+<dialog id="newDialog" aria-labelledby="newTitle">
+  <form method="dialog" novalidate>
+    <button class="btn icon shut" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <h2 id="newTitle" tabindex="-1">Create an account</h2>
+    <p>One free account works here and in other apps, like Bluesky and Semble. Choose who keeps it, the way you'd choose an email provider.</p>
+    <fieldset aria-describedby="hostSay"><legend class="sr">Who keeps your account</legend><div id="hosts"></div></fieldset>
+    <p id="hostSay" aria-live="polite"></p>
+    <p class="err" id="newErr" aria-live="polite"></p>
+    <button class="btn main wide" type="submit" id="newGo"></button>
+    <p>You'll come back here signed in.</p>
+    <p class="other">Have an account? <button class="btn quiet" type="button" id="toSignIn">Sign in</button></p>
   </form>
 </dialog>
 
@@ -475,6 +524,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=23"></script>
+<script type="module" src="/app.js?v=24"></script>
 </body>
 </html>
