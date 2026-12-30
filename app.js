@@ -1704,7 +1704,8 @@ const kindRank = it => mediaKind(it.card.content.url) !== "av" ? 0 : it.whole ? 
 // worked out once, when a reading opens, so nothing moves while someone is tapping.
 function popularOrder(items, ctx) {
   const n = new Map(items.map(it => [it, [backers(it, ctx), others(ctx.recs, markKey(it)).length]]));
-  const sorted = [...items].sort((a, b) => n.get(b)[0] - n.get(a)[0] || n.get(b)[1] - n.get(a)[1] || byKind(a, b));
+  const lead = it => webUrl(it.card?.content.url)?.href.startsWith("https://pericopal.app/parallels/") ? 0 : 1; // ours, after First impressions
+  const sorted = [...items].sort((a, b) => lead(a) - lead(b) || n.get(b)[0] - n.get(a)[0] || n.get(b)[1] - n.get(a)[1] || byKind(a, b));
   return new Map(sorted.map((it, i) => [markKey(it), i]));
 }
 

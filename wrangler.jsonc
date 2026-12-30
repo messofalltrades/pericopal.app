@@ -12,6 +12,9 @@
   // For texts people type into First impressions: 10 a minute for one person, 30 for everyone.
   "ratelimits": [
     { "name": "TYPED", "namespace_id": "3701", "simple": { "limit": 10, "period": 60 } },
-    { "name": "TYPED_ALL", "namespace_id": "3702", "simple": { "limit": 30, "period": 60 } }
+    { "name": "TYPED_ALL", "namespace_id": "3702", "simple": { "limit": 30, "period": 60 } },
+    // For the parallel-passages pages.
+    { "name": "PARA", "namespace_id": "3703", "simple": { "limit": 30, "period": 60 } },
+    { "name": "PARA_ALL", "namespace_id": "3704", "simple": { "limit": 50, "period": 60 } }
   ]
 }

@@ -3,6 +3,8 @@
 // by collection id, and for one text someone types into First impressions, a few times a minute.
 //   GET /3n56vykjys722           ->  { "passages": [{ "ref": "Luke 2:40–52", "text": "[40] ..." }] }
 //   GET /text?q=Romans+8:28-39   ->  the same, for a typed reference
+//   GET /p/luke-2-40-52          ->  that reading verse by verse, for its parallel-passages page
+//   GET /p/luke-2-40-52?v=0      ->  the passages linked to its first verse (?b=18 for one book)
 //   GET /                        ->  whether the key works, without any Bible text
 // Nothing is stored or logged. Crossway's terms: https://api.esv.org/
 
@@ -36,6 +38,15 @@ export default {
           return say(429, { error: "Too many requests. Try again in a minute." });
         return answer(await askCrossway(q, env.ESV_API_KEY), say);
       }
+      const page = pathname.match(/^\/p\/([a-z0-9-]{3,80})$/)?.[1];
+      if (page) {
+        // Rate limits set in wrangler.jsonc, as for typed texts.
+        if (!env.PARA || !env.PARA_ALL) return say(503, { error: "Parallel passages aren't set up yet." });
+        const who = request.headers.get("CF-Connecting-IP") || "unknown";
+        if (!(await env.PARA.limit({ key: who })).success || !(await env.PARA_ALL.limit({ key: "all" })).success)
+          return say(429, { error: "Too many requests. Try again in a minute." });
+        return parallels(page, searchParams, env.ESV_API_KEY, say);
+      }
       const id = pathname.match(/^\/([a-z0-9]{8,20})$/)?.[1];
       if (!id) return say(404, { error: "No such reading." });
 
@@ -60,13 +71,97 @@ async function answer(r, say) {
   return say(200, { passages: got.passages.map((text, i) => ({ ref: got.passage_meta?.[i]?.canonical || "", text })) });
 }
 
-function askCrossway(q, key) {
+// Parallel passages. Only what the site itself lists for a reading (parallels/<slug>/data.json)
+// can be asked for. Crossway allows 500 verses, and half of any book, at a time.
+async function parallels(slug, query, key, say) {
+  const found = await fetch(`${SITE}/parallels/${slug}/data.json`);
+  if (found.status === 404) return say(404, { error: "No such reading." });
+  if (!found.ok) return say(502, { error: "The reading can't be looked up right now." });
+  const data = await found.json();
+
+  if (!query.has("v") && !query.has("b")) {
+    const r = await askCrossway(toQuery(data.ref), key, {
+      "include-headings": "true", "include-heading-horizontal-lines": "true", "horizontal-line-length": "10"
+    });
+    if (!r.ok) return answer(r, say);
+    return say(200, { verses: byVerse((await r.json()).passages || [], data.v) });
+  }
+
+  const number = name => /^\d{1,3}$/.test(query.get(name) || "") ? Number(query.get(name)) : null;
+  const v = number("v"), b = number("b"), from = number("from") ?? 0, to = number("to") ?? data.v.length - 1;
+  const wanted = data.l.filter(([i, o]) => v !== null ? i === v : o === b && i >= from && i <= to);
+  if (!wanted.length) return say(404, { error: "No passages there." });
+
+  // Count the verses of each book on the page, the reading's own among them, and stop at the limits.
+  const onPage = new Map(), take = new Map(), omitted = [];
+  const add = (o, id) => onPage.set(o, (onPage.get(o) || new Set()).add(id));
+  for (const id of data.v) add(Math.floor(id / 1000000) - 1, id);
+  let total = data.v.length;
+  for (const [, o, a, z, n] of [...wanted].sort((x, y) => x[2] - y[2])) {
+    const name = `${a}-${z}`;
+    if (take.has(name)) continue;
+    if (total + n > 500 || (onPage.get(o)?.size || 0) + n > data.half[o]) { omitted.push([a, z]); continue; }
+    total += n;
+    for (let k = 0; k < n; k++) add(o, `${name}+${k}`);
+    take.set(name, [a, z]);
+  }
+  const asked = [...take.values()];
+  if (!asked.length) return say(200, { passages: [], omitted });
+  const r = await askCrossway(asked.map(([a, z]) => refOf(a, z)).join(";"), key);
+  if (!r.ok) return answer(r, say);
+  const got = await r.json();
+  const passages = asked.map(([a, z], i) => {
+    const at = got.parsed?.findIndex(([s, e]) => s <= a && a <= e) ?? -1;
+    return { a, z, text: (got.passages?.[at >= 0 ? at : i] || "").trim() };
+  });
+  return say(200, { passages, omitted });
+}
+
+const BOOKS = "Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|Job|Psalm|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation".split("|");
+export function refOf(a, z) {
+  const c = id => Math.floor(id / 1000) % 1000, v = id => id % 1000;
+  return `${BOOKS[Math.floor(a / 1000000) - 1]} ${c(a)}:${v(a)}` + (a === z ? "" : c(a) === c(z) ? `-${v(z)}` : `-${c(z)}:${v(z)}`);
+}
+
+// Crossway's text, cut into the reading's verses, noting which verse opens a section (a line of
+// underscores sits above each heading) and which opens a paragraph.
+export function byVerse(passages, ids) {
+  const out = ids.map(() => ({ text: "", section: false, paragraph: false }));
+  let i = -1, section = false;
+  for (const passage of passages) {
+    let heading = false, blank = true;
+    for (const line of passage.replace(/\r/g, "").split("\n")) {
+      if (/^_{3,}\s*$/.test(line)) { heading = section = true; continue; }
+      if (!line.trim()) { blank = true; if (heading === "text") heading = false; else if (i >= 0 && out[i].text) out[i].text += "\n"; continue; }
+      if (heading && !/\[\d+(?::\d+)?\]/.test(line)) { heading = "text"; continue; }
+      heading = false;
+      line.trim().split(/\[(\d+(?::\d+)?)\]\s*/).forEach((part, k) => {
+        if (k % 2) {
+          const n = Number(part.split(":").pop());
+          let next = i + 1;
+          while (next < ids.length && ids[next] % 1000 !== n) next++;
+          if (next >= ids.length) return;
+          i = next;
+          Object.assign(out[i], { section, paragraph: blank });
+          section = blank = false;
+        } else if (part && i >= 0) {
+          out[i].text += (out[i].text && !/\s$/.test(out[i].text) ? (k ? " " : "\n") : "") + part.trim();
+          blank = false;
+        }
+      });
+    }
+  }
+  for (const v of out) v.text = v.text.replace(/\n{2,}/g, "\n").trim();
+  return out;
+}
+
+function askCrossway(q, key, more = {}) {
   const params = new URLSearchParams({
     q, "include-passage-references": "false", "include-headings": "false", "include-footnotes": "false",
     "include-verse-numbers": "true", "include-first-verse-numbers": "true",
     "include-short-copyright": "false", // the page shows (ESV), the link and the notice itself
     "indent-paragraphs": "0", "indent-poetry": "true", "indent-poetry-lines": "4",
-    "indent-declares": "8", "indent-psalm-doxology": "4", "line-length": "0"
+    "indent-declares": "8", "indent-psalm-doxology": "4", "line-length": "0", ...more
   });
   return fetch(`https://api.esv.org/v3/passage/text/?${params}`, { headers: { Authorization: `Token ${key}` } });
 }
