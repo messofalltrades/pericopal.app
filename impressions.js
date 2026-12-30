@@ -68,6 +68,8 @@ export const titleOf = e => (e.title || "").trim() || `First Impressions on ${e.
 // Whose words these are: what the person typed, or else their handle once they're signed in.
 let handle = "";
 const byOf = e => (e.by ?? (store().by || (handle ? `@${handle}` : ""))).trim();
+// The author when a post is shared on Pericopal. A name left blank becomes the handle, which the row shows anyway.
+const signedBy = e => byOf(e) || (handle ? `@${handle}` : "");
 // The day they were written, which is when these were anyone's first impressions, and the service
 // they were for if they started from one. People come back to the same text years apart.
 const startOf = e => e.created || e.updated || Date.now();
@@ -309,10 +311,10 @@ export function impressions(site) {
     const kept = Object.values(store().entries).filter(e => begun(e) && (!own || keyOf(e) !== keyOf(own)));
     const uris = new Set([...kept, own].map(e => e?.post?.uri).filter(Boolean));
     return [...kept.filter(e => sameText(e.ref, ref)).map(asRow),
-      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && sameText(p.ref, ref)).map(p => ({ ...p, key: `fi:${p.uri}`, href: p.url, away: true }))
+      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && sameText(p.ref, ref)).map(p => ({ ...p, by: signedBy({}), key: `fi:${p.uri}`, href: p.url, away: true }))
     ].filter(x => x.when <= before).sort((a, b) => b.when - a.when);
   }
-  const asRow = e => ({ key: `fi:${keyOf(e)}`, title: titleOf(e), source: e.post ? e.post.name || "Leaflet" : "Pericopal", when: startOf(e), ref: e.ref,
+  const asRow = e => ({ by: signedBy(e), key: `fi:${keyOf(e)}`, title: titleOf(e), source: e.post ? e.post.name || "Leaflet" : "Pericopal", when: startOf(e), ref: e.ref,
     part: e.done ? "" : `${answered(e)} of 9 answered`, href: addressOf(e, e.done ? "page" : ""), url: e.post?.url, where: "Leaflet", post: e.done && !e.post ? addressOf(e, "post") : null });
 
   // ---- one set of first impressions, as a row like any other resource ----
@@ -351,7 +353,7 @@ export function impressions(site) {
     if (canShare) {
       const on = isShared(reading, x.url), key = site.shareKey(x.url), busy = site.isBusy(key);
       const b = button(on ? "main" : "", busy ? "One moment…" : on ? "Shared. Tap to undo" : "Share on Pericopal", () =>
-        site.toggleShare(reading.rkey, x.url, { title: x.title, siteName: x.source, description: `First impressions on ${x.ref}` }));
+        site.toggleShare(reading.rkey, x.url, { title: x.title, author: x.by, siteName: x.source, description: `First impressions on ${x.ref}` }));
       b.dataset.key = key;
       if (busy) b.setAttribute("aria-busy", "true");
       b.setAttribute("aria-label", `${on ? "Shared on Pericopal. Tap to undo" : "Share on Pericopal"}: ${title}`);
@@ -1193,7 +1195,7 @@ export function impressions(site) {
           if (!site.me()) return site.askSignIn("Sign in to add your link.");
           b.busy = true;
           b.textContent = "One moment…";
-          try { await (there ? site.dropLink(entry.rkey, p.url) : site.addLink(entry.rkey, p.url, { title, siteName: p.name || "Leaflet", description: `First impressions on ${entry.ref}` })); }
+          try { await (there ? site.dropLink(entry.rkey, p.url) : site.addLink(entry.rkey, p.url, { title, author: signedBy(entry), siteName: p.name || "Leaflet", description: `First impressions on ${entry.ref}` })); }
           catch (e) { refused(e); }
           draw();
         });

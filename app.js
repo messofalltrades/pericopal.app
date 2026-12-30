@@ -1508,7 +1508,7 @@ function mediaKind(url) {
   let u;
   try { u = new URL(url); } catch (e) { return "read"; }
   const host = u.hostname.replace(/^www\./, ""), path = u.pathname;
-  if (host === "scholar.csl.edu") return /^\/(cs\d{4}|lal[a-z0-9]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
+  if (host === "scholar.csl.edu") return /^\/((?:cs|gc|hc)\d{4}|lal[a-z0-9]*|lks|hebrewll|greekll)\//.test(path) ? "av" : "read";
   if (host === "1517.org") return /^\/(podcast-overview|podcasts?|videos?)\//.test(path) ? "av" : "read";
   if (host === "mbird.com") return /^\/podcasts?\//.test(path) ? "av" : "read";
   return "read";
@@ -1522,10 +1522,12 @@ const SOURCES = {
 };
 const KINDS = {
   "scholar.csl.edu": [[/^\/cs\d{4}\//, "Chapel sermon"], [/^\/lks\//, "Lectionary Kick-start"], [/^\/lal/, "Lectionary at Lunch"],
-    [/^\/hebrewll\//, "Hebrew Lab"], [/^\/greekll\//, "Greek Lab"]],
+    [/^\/hebrewll\//, "Hebrew Lectionary Lab"], [/^\/greekll\//, "Greek Lectionary Lab"],
+    [/^\/hc\d{4}\//, "Hebrew Club"], [/^\/gc\d{4}\//, "Greek Club"]],
   "1517.org": [[/^\/podcast/, "Podcast"], [/^\/videos?\//, "Video"], [/^\/articles?\//, "Article"]],
   "mbird.com": [[/^\/podcasts?\//, "Podcast"], [/./, "Article"]],
-  "concordiatheology.org": [[/./, "Article"]],
+  // The seminary's feed links its Homiletical Helps as concordiatheology.org/?p=123.
+  "concordiatheology.org": [[/^\/$/, "Homiletical Help"], [/./, "Article"]],
   "youtube.com": [[/./, "Video"]], "youtu.be": [[/./, "Video"]]
 };
 // "Mockingbird", "Podcast"
@@ -1544,10 +1546,11 @@ function authorOf(url, m, desc) {
   const host = hostOf(url), given = named[urlKey(url)];
   if (typeof given === "string") return given.trim();
   if (host === "concordiatheology.org" && BYLINE.test(desc)) return desc.match(BYLINE)[1];
+  // First impressions can be signed with a handle, which always has a dot: @joelwerner.me. A site's own @name doesn't.
   const who = (typeof m.author === "string" ? m.author : "").replace(/\s+/g, " ").trim();
   // A source's own name is already on the next line.
   const source = [sourceOf(url, m.siteName)[0], m.siteName, host].map(letters);
-  return !who || who.length > 80 || NOT_A_NAME.test(who) || /^(https?:|@)/i.test(who) || source.includes(letters(who)) ? "" : who;
+  return !who || who.length > 80 || NOT_A_NAME.test(who) || /^(https?:|@(?!\S+\.\S))/i.test(who) || source.includes(letters(who)) ? "" : who;
 }
 
 // What a row says. Many titles only repeat the reading, which is already at the top of a
@@ -1560,7 +1563,7 @@ function rowText(it, onService) {
   if (host === "biblegateway.com" && q?.includes(";")) return { title: "All the readings", desc: q.split(";").map(s => s.trim()).join("; ") };
   if (desc === title) desc = "";
   if (host === "scholar.csl.edu") {
-    title = title.replace(/^\d{2,3}\.\s+|^\d{2}-\d{2}\s+/, "");
+    title = title.replace(/^\d{2,3}[.-]\s+|^\d{2}-\d{2}\s+/, "");
     // These two lead with the preacher, so there's no author line.
     if ((x = desc.match(/^Chapel Sermon by (.+?) from (.+?) on \w+, (\w+ \d+, \d{4})/))) return { title: x[1], desc: `${x[2]} · ${x[3]}` };
     if ((x = desc.match(/^By (.+?), Published on \d\d\/\d\d\/(\d\d)\b/))) return { title: x[1], desc: `${title} · ${(x[2] > 50 ? 1900 : 2000) + Number(x[2])}` };
