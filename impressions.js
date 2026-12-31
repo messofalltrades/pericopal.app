@@ -341,6 +341,7 @@ export function impressions(site) {
       side.append(dots);
     }
     li.append(side);
+    site.talk.onRow(li, side, x.url, title);
     if (!open || !(x.url || x.post)) return li;
     const acts = el("div", "acts");
     if (x.url) {

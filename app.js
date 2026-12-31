@@ -2,7 +2,8 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=24";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=25";
+import { comments } from "./comments.js?v=1";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -174,7 +175,7 @@ async function backlinks(target, collection, path) {
 // ---- the hide list Joel keeps in community.json ----
 // If it can't be read, other people's additions stay hidden rather than showing unchecked.
 const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cache: "no-cache" }).then(j => ({
-  accounts: new Set(j.hiddenAccounts || []), links: new Set((j.hiddenLinks || []).map(urlKey))
+  accounts: new Set(j.hiddenAccounts || []), links: new Set((j.hiddenLinks || []).map(urlKey)), comments: new Set(j.hiddenComments || [])
 })).catch(e => { console.error("Couldn't read community.json", e); return null; });
 
 // ---- authors and dates for links that come without them ----
@@ -1625,6 +1626,9 @@ async function shareLink(b, url, title) {
 }
 
 let moreFor = null; // the row whose extra buttons are open
+// Comments on Leaflet posts: the count on a post's row, and the thread it opens.
+const talk = comments({ el, link, button, icon, urlKey, webUrl, plural, fmtDate, byline, getJson, getRecord, listRecords, identity, backlinks, hidden: hiddenPromise, HANDLE_RESOLVER });
+const closeRows = () => { moreFor = null; talk.close(); };
 let showHidden = null; // the page whose hidden resources are showing
 // A resource someone hid: its title, which still opens, and a button to bring it back.
 function hiddenRow(it) {
@@ -1693,6 +1697,7 @@ function linkRow(it, ctx, canHide) {
   dots.setAttribute("aria-expanded", String(open));
   side.append(dots);
   li.append(a, side);
+  talk.onRow(li, side, a.href, title);
 
   if (open) {
     const row = el("div", "acts");
@@ -1955,7 +1960,7 @@ async function showService(pack, rkey, keep) {
   const sermon = sermonFor(base);
   let r = readings.find(x => x.rkey === rkey) || (sermon && readings.find(x => x.ref === sermon.text)) ||
     readings.find(x => x.code === "Go") || readings[0];
-  if (held?.base !== base) moreFor = null;
+  if (held?.base !== base) closeRows();
   hold(pack, r.rkey);
   let ctx, loaded, failed, sermons = null; // null until the counts are in, or if they can't be loaded
   const usesReady = loadUses(pack).catch(e => { console.warn("Save counts can't be loaded right now", e); return null; }).then(all => sermons = all);
@@ -2012,7 +2017,7 @@ async function showService(pack, rkey, keep) {
       b.addEventListener("click", () => {
         if (x === r) return;
         r = x;
-        moreFor = null;
+        closeRows();
         hold(pack, r.rkey);
         // Changing the reading isn't a new page, so Back still leaves the service.
         history.replaceState(null, "", `#c/${r.rkey}`);
@@ -2085,7 +2090,7 @@ async function showService(pack, rkey, keep) {
       b.type = "button";
       b.dataset.key = `tab:${i}`;
       b.setAttribute("aria-pressed", String(held.tab === i));
-      b.addEventListener("click", () => { held.tab = i; moreFor = null; keepFocus(resources); });
+      b.addEventListener("click", () => { held.tab = i; closeRows(); keepFocus(resources); });
       tabs.append(b);
     });
     // Adding does the same thing from either tab: it's shared and saved. My resources is for their
@@ -2169,7 +2174,10 @@ async function showService(pack, rkey, keep) {
       const counts = Promise.all([recsFor(texts.get(r.uri)), usesReady, me?.cardsReady().catch(() => {})])
         .then(([recs]) => Object.assign(mineCtx, { recs, uses: usesOf(sermons, mineCtx.ref) }));
       const extra = counts.then(() => helped(mineCtx, got.list));
+      const talked = talk.load(got.list.map(it => it.card.content.url));
       const soon = await Promise.race([extra, new Promise(ok => setTimeout(ok, 2500, null))]);
+      // Comment counts load alongside. If they're a little behind, wait so the rows don't shift.
+      await Promise.race([talked, new Promise(ok => setTimeout(ok, 600))]);
       if (!still()) return;
       got.extra = soon || [];
       mineCtx.order = popularOrder([...got.list, ...got.extra], mineCtx);
@@ -2330,7 +2338,7 @@ function showMine() {
 async function showSermon(rkey) {
   const token = ++detailToken;
   renderOpen = null;
-  moreFor = null;
+  closeRows();
   showOnly("mine", "navMine");
   window.scrollTo(0, 0);
   const body = $("mineBody");
@@ -2424,7 +2432,7 @@ const impressions = startImpressions({
   readOn, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
   more: (...set) => set.length ? moreFor = set[0] : moreFor,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
-  sermonFor, mayPost, sharesByMenu,
+  sermonFor, mayPost, sharesByMenu, talk,
   // The text someone is recording first impressions on becomes their text for that service, starting
   // the sermon if need be. A text they've already picked stays.
   claimText: (base, ref) => inLine(async () => {
@@ -2501,6 +2509,7 @@ addEventListener("hashchange", () => {
   document.querySelectorAll("dialog[open]").forEach(d => d.close());
   $("toast").textContent = "";
   openMenu(false);
+  talk.close();
   route();
 });
 addEventListener("storage", e => { if (e.key === STORE || e.key === impressions.STORE) renderOpen?.(); });

@@ -1,5 +1,6 @@
 {
-  "about": "Accounts (as did:plc:... or did:web:...) and web addresses listed here are not shown on the site. Nothing is deleted from anyone's account.",
+  "about": "Accounts (as did:plc:... or did:web:...), web addresses and comments (as at://did:plc:.../pub.leaflet.comment/...) listed here are not shown on the site. Nothing is deleted from anyone's account.",
   "hiddenAccounts": [],
-  "hiddenLinks": []
+  "hiddenLinks": [],
+  "hiddenComments": []
 }

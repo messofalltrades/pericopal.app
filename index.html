@@ -197,6 +197,22 @@
   .res .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 14px; }
   .res .acts .btn { font-size: var(--small); padding: 6px 12px; }
   .res .acts .btn.icon { padding: 0; border-color: var(--blue); }
+  /* Comments on a Leaflet post: the count under the three dots, and the thread it opens. */
+  .res .count { display: flex; align-items: center; justify-content: center; gap: 4px; width: 44px; height: 44px; padding: 0; font-weight: 700;
+                border-color: transparent; border-radius: 8px; }
+  .res .count svg { flex: none; width: 20px; height: 20px; }
+  .res .count[aria-expanded="true"] { background: var(--line); }
+  .res .thread { order: 2; flex: 1 1 100%; margin: 0 0 14px; padding: 14px; font-size: var(--small); line-height: 1.45;
+                 background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .thread p { margin: 0; }
+  .thread .head { margin-bottom: 6px; font-size: var(--tiny); color: var(--muted); }
+  .thread .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .thread .reply { margin: 14px 0 0 10px; padding-left: 12px; border-left: 1px solid var(--muted); }
+  .thread .said + .said { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .thread .join { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .thread a, .thread a:hover, .thread a:focus-visible { display: inline; padding: 0; color: var(--blue); text-decoration: underline; background: none; border: 0; border-radius: 0; }
+  .thread .join a { display: inline-block; padding: 12px 0 2px; }
+  .thread a:focus-visible, .res .count:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
   .hid .title { color: var(--muted); }
   .hid .side { padding: 8px 0; }
   .hid .side .btn { font-size: var(--small); padding: 6px 12px; }
@@ -364,7 +380,7 @@
   .fiback { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--small); }
 
   @media (hover: hover) and (pointer: fine) { .res:hover { background: var(--card); } .res .btn.icon:hover { background: var(--line); } }
-  @media (min-width: 600px) { .res .side { flex-direction: row; align-items: center; } }
+  @media (min-width: 600px) { .res .side { flex-direction: row; align-items: center; } .res .count { order: -1; } }
 
   /* ---- signing in, and making an account ---- */
   dialog h2:focus-visible { outline: none; }
@@ -545,6 +561,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=39"></script>
+<script type="module" src="/app.js?v=40"></script>
 </body>
 </html>
