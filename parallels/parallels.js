@@ -161,7 +161,7 @@ function draw() {
 
   if (!picked) {
     $("foot").replaceChildren(el("p", null, out ? "Tap some verses or a book." : "Tap a verse or a book.",
-      el("small", null, "Cross references from ", link(OPENBIBLE, "OpenBible.info"), ". Blue is Old Testament, gold is New.")));
+      el("small", null, "Cross references from ", link(OPENBIBLE, "OpenBible.info"))));
   } else {
     const read = el("button", "read", `Read ${said(distinct(found))}` + (state.book !== null ? ` in ${BOOKS[state.book]}` : ""));
     const drop = el("button", "quiet", "Clear");

@@ -79,8 +79,8 @@ PAGE = """<!DOCTYPE html>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/design.css?v=4">
-<link rel="stylesheet" href="/parallels/parallels.css?v=2">
-<script src="/parallels/parallels.js?v=2" defer></script>
+<link rel="stylesheet" href="/parallels/parallels.css?v=3">
+<script src="/parallels/parallels.js?v=3" defer></script>
 </head>
 <body>
 <div id="app">
