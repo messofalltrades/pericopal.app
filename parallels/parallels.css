@@ -1,48 +1,67 @@
-/* Colors, fonts and text sizes come from design.css. Use only the names listed there. */
-html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
-#app { max-width: 520px; height: 100vh; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; }
-button { font: 700 var(--small) var(--font); cursor: pointer; }
-button:focus-visible, a:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
+/* Colors, fonts and text sizes come from design.css. Use only the names listed there.
+   One idea runs through both views: every cross reference is one thin thread, blue to the Old
+   Testament and gold to the New. Everything else stays as quiet as the rest of the site. */
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: var(--body)/1.6 var(--font); }
+#app { max-width: 760px; height: 100vh; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; }
 [hidden] { display: none !important; }
 a { color: var(--blue); }
-header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--blue); }
-h1 { flex: 1; min-width: 0; margin: 0; font-size: var(--heading); line-height: 1.3; color: var(--blue); }
-h1 #sub { display: block; font-size: var(--tiny); font-weight: 400; color: var(--muted); }
-.back { display: grid; place-items: center; min-width: 32px; min-height: 44px; text-decoration: none; font-size: var(--heading); }
-header button, .plain { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--blue); border-radius: 6px; background: transparent; color: var(--blue); }
-main { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
-main svg { position: absolute; left: 0; top: 0; display: block; }
-.status { margin: 0; padding: 20px 16px; font-size: var(--small); color: var(--muted); }
-.node { position: absolute; left: 6px; padding: 0; border: 1px solid var(--blue); border-radius: 6px; background: transparent; color: var(--blue); white-space: nowrap; font-size: var(--tiny); }
-.node.verse { border: 0; font-size: var(--small); }
-.node.near { background: var(--light-gold); color: var(--navy); }
-.node.on { background: var(--dark-blue); color: var(--cream); }
-.book { position: absolute; right: 4px; width: 134px; padding: 0 0 0 6px; border: 0; border-radius: 3px; background: transparent; color: var(--ink); font-weight: 400; line-height: 1; text-align: left; white-space: nowrap; }
-.book.near { background: var(--light-gold); color: var(--navy); font-weight: 700; }
-.book.on { background: var(--dark-blue); color: var(--cream); font-weight: 700; }
-footer { flex: none; min-height: 80px; box-sizing: border-box; padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
-footer p { margin: 0; font-size: var(--small); line-height: 1.5; }
-footer small, .credit { font-size: var(--tiny); color: var(--muted); }
-.read { flex: 1; min-height: 52px; border: 0; border-radius: 6px; background: var(--dark-gold); color: var(--navy); font-size: var(--body); }
-dialog { width: 100%; max-width: 520px; height: 86dvh; max-height: 86dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 20px 20px 0 0; overflow: hidden; background: var(--card); color: var(--ink); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
+.icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: var(--blue); }
+.icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+header { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 10px 10px 20px; }
+.mark { flex: none; }
+.mark svg { display: block; width: 40px; height: 40px; }
+h1 { flex: 1; margin: 0; font-size: var(--heading); line-height: 1.25; }
+#sub { display: block; font-size: var(--tiny); font-weight: 400; line-height: 1.5; color: var(--muted); }
+#sub button { position: relative; color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+#sub button::after { content: ""; position: absolute; inset: -14px -20px -14px -8px; }
+
+main { position: relative; flex: 1 1 0; min-height: 0; }
+main svg { position: absolute; inset: 0; display: block; }
+.thread { fill: none; }
+.status { margin: 0; padding: 20px; font-size: var(--small); font-style: italic; color: var(--muted); }
+.node, .book { position: absolute; display: flex; align-items: center; line-height: 1; white-space: nowrap; }
+.node { left: 0; justify-content: flex-end; font-weight: 700; color: var(--blue); }
+.node:disabled { font-weight: 400; color: var(--muted); cursor: default; }
+.book { right: 0; }
+.node span, .book span { padding: 2px 4px; border-radius: 3px; }
+.picking .node, .picking .book { opacity: .35; }
+.picking .on, .picking .near { opacity: 1; }
+.picking .under { opacity: 0; } /* a small neighbor the picked book, drawn larger, would cover */
+.book.near { font-weight: 700; }
+.on { z-index: 1; }
+.on span { padding-block: 4px; font-weight: 700; color: var(--navy); background: var(--light-gold); }
+
+footer { flex: none; display: flex; align-items: center; gap: 8px; height: calc(92px + env(safe-area-inset-bottom)); padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); }
+footer p { margin: 0; font-size: var(--small); line-height: 1.45; }
+footer small { display: block; margin-top: 2px; font-size: var(--tiny); color: var(--muted); }
+.read { flex: 1; min-height: 48px; padding: 9px 14px; font-size: var(--small); color: var(--bg); background: var(--blue); border-radius: 6px; }
+.quiet { flex: none; min-height: 48px; padding: 9px 8px; font-size: var(--small); color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The passages, on a sheet like First impressions' */
+dialog { width: 100%; max-width: 760px; height: 88dvh; max-height: 88dvh; margin: auto auto 0; padding: 0; color: var(--ink); background: var(--card);
+         border: 0; border-radius: 16px 16px 0 0; overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: var(--shade); }
-.top { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 20px; background: var(--light-gold); color: var(--navy); }
-.top h2 { flex: 1; margin: 0; font-size: var(--heading); line-height: 1.4; }
-.top h2 span { margin-left: 12px; font-size: var(--small); font-weight: 400; }
-.top button { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--navy); }
-.scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.own { position: sticky; top: 0; z-index: 1; padding: 14px 20px 18px; border-top: 3px solid var(--dark-gold); background: var(--dark-blue); color: var(--cream); }
-.own h3 { margin: 0 0 4px; font-size: var(--body); line-height: 1.4; color: var(--light-gold); }
+.top { flex: none; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 4px 8px 4px 20px; border-bottom: 3px solid var(--gold); }
+.top h2 { flex: 1; margin: 0; font-size: var(--heading); line-height: 1.3; }
+.top h2 span { margin-left: 10px; font-size: var(--tiny); font-weight: 400; color: var(--muted); }
+.scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.own { position: sticky; top: 0; z-index: 1; padding: 14px 20px 16px; color: var(--cream); background: var(--dark-blue); }
+.own h3 { margin: 0 0 2px; font-size: var(--small); font-weight: 400; line-height: 1.5; }
 .own p, .item p { margin: 0; font-family: var(--book); white-space: pre-line; }
-.own p { font-size: var(--bible); line-height: 1.5; }
-.dot { position: absolute; left: 19px; bottom: -7px; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid var(--card); border-radius: 50%; background: var(--c); }
-.group { padding-bottom: 14px; }
-.item { position: relative; padding: 18px 20px 4px 54px; }
-.item::before { content: ""; position: absolute; left: 24px; top: 0; bottom: 0; width: 3px; background: var(--next); }
-.item::after { content: ""; position: absolute; left: 24px; top: 0; box-sizing: border-box; width: 18px; height: 31px; border-left: 3px solid var(--c); border-bottom: 3px solid var(--c); border-bottom-left-radius: 16px; }
-.item h4 { margin: 0; font-size: var(--body); line-height: 1.4; }
+.own p { max-width: 36em; font-size: var(--bible); line-height: 1.5; }
+.group { padding-bottom: 28px; }
+/* The threads come down from the verse, and each one turns off at its own passage. */
+.item { position: relative; padding: 20px 20px 0 var(--in); }
+.item svg { position: absolute; top: 0; fill: none; stroke-width: 1.5; }
+.item h4 { margin: 0; font-size: var(--small); line-height: 24px; }
 .item h4 a { text-decoration: none; }
-.item p { margin-top: 2px; font-size: var(--body); line-height: 1.6; }
-.item sup, .own sup { font-size: .65em; }
-.credit { margin: 14px 0 0; padding: 14px 20px 28px; border-top: 1px solid var(--line); line-height: 1.6; }
+.item h4 a:hover { text-decoration: underline; }
+.item p { max-width: 38em; font-size: var(--body); line-height: 1.6; }
+.item p.kept { font: var(--tiny)/1.6 var(--font); color: var(--muted); }
+sup { font-size: .7em; line-height: 0; color: var(--blue); }
+.credit { margin: 0; padding: 16px 20px 32px; border-top: 1px solid var(--line); font-size: var(--tiny); line-height: 1.6; color: var(--muted); }
