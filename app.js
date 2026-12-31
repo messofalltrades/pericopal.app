@@ -1142,12 +1142,14 @@ function backers(it, ctx) {
   who.delete(it.adder);
   return who.size;
 }
-// Everyone counted in "Saved by 3 people": whoever has the link in a sermon on this text, whoever
-// added it and whoever recommends it, each once. Pericopal's own account isn't a person. In My
-// resources, it.listed is the same link as the reading lists it, which knows who added it.
+// Everyone counted in "Saved by 3 people": whoever has the link in a sermon on this text and
+// whoever recommends it, each once. Whoever added it isn't counted, because the row already says
+// so: "Added by". Pericopal's own account isn't a person. In My resources, it.listed is the same
+// link as the reading lists it, which knows who added it.
 function savedBy(it, ctx, fans) {
-  const as = it.listed || it, who = new Set([...others(ctx.uses, urlKey(it.card.content.url)), ...fans, as.adder, ...(as.from ? [] : as.savers)]);
+  const as = it.listed || it, who = new Set([...others(ctx.uses, urlKey(it.card.content.url)), ...fans, ...(as.from ? [] : as.savers)]);
   if (iUse(it, ctx)) who.add(me.did);
+  who.delete(as.adder);
   who.delete(DID);
   return who;
 }
