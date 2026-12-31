@@ -1,7 +1,8 @@
 // Fills in authors.json. Pericopal's 1517 cards come without an author, but every 1517 page
 // names its contributors in the block it writes for search engines, so this reads them there.
-// No AI. It runs on GitHub (.github/workflows/authors.yml). It only adds names: anything
-// already in authors.json, an empty name included, stays as it is.
+// 1517's videos and podcasts, and everything from Mockingbird, also come without a date, so this
+// reads the one printed on the page. No AI. It runs on GitHub (.github/workflows/authors.yml).
+// It only adds: anything already in authors.json, an empty name included, stays as it is.
 import { readFile, writeFile } from "node:fs/promises";
 
 const PDS = "https://brittlegill.us-west.host.bsky.network"; // the same as KNOWN_PDS in app.js
@@ -23,7 +24,10 @@ async function links() {
     const { records, cursor: next } = await r.json();
     for (const { value } of records) {
       const url = value?.type === "URL" && value.content?.url;
-      if (url && /^https:\/\/(www\.)?1517\.org\/(articles|videos|podcast-overview)\/[\w%.~-]+\/?$/.test(url)) found.set(pageOf(url), url);
+      if (!url) continue;
+      const name = /^https:\/\/(www\.)?1517\.org\/(articles|videos|podcast-overview)\/[\w%.~-]+\/?$/.test(url);
+      if (name || /^https:\/\/(www\.)?mbird\.com\/[\w%.~\/-]+$/.test(url))
+        found.set(pageOf(url), { url, name, date: !value.content.metadata?.publishedDate });
     }
     if (!next || !records.length) return found;
     cursor = next;
@@ -51,18 +55,35 @@ export function authors(html) {
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0] || "";
 }
 
+// The date printed under the page's title: "January 14, 2024" on 1517, "12.29.25" on Mockingbird.
+// It has to stand by itself, so a date in a sentence doesn't count.
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export function posted(html, url) {
+  const page = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ""), body = page.slice(Math.max(0, page.search(/<h1\b/i)));
+  const x = url.includes("mbird.com") ? body.match(/>\s*(\d{1,2})\.(\d{1,2})\.(\d\d)\s*</) : body.match(new RegExp(`>\\s*(${MONTHS.join("|")}) (\\d{1,2}), (\\d{4})\\s*<`));
+  if (!x) return "";
+  const month = MONTHS.indexOf(x[1]) + 1 || +x[1], year = x[3].length === 2 ? 2000 + +x[3] : +x[3];
+  const day = `${year}-${String(month).padStart(2, "0")}-${x[2].padStart(2, "0")}`, at = new Date(day);
+  return !isNaN(at) && at.toISOString().startsWith(day) && year >= 2000 && year <= new Date().getFullYear() + 1 ? day : "";
+}
+
 const data = JSON.parse(await readFile(FILE, "utf8"));
-const have = new Set(Object.keys(data.authors).map(pageOf)), added = [], none = [], failed = [];
-const todo = [...await links()].filter(([page]) => !have.has(page));
-console.log(`${todo.length} 1517 pages without a name`);
-for (const [, url] of todo.slice(0, MOST)) {
+data.dates ??= {};
+const pages = list => new Set(Object.keys(list).map(pageOf)), names = pages(data.authors), dates = pages(data.dates);
+const added = [], none = [], failed = [];
+const todo = [...await links()].map(([page, x]) => ({ url: x.url, name: x.name && !names.has(page), date: x.date && !dates.has(page) })).filter(x => x.name || x.date);
+console.log(`${todo.filter(x => x.name).length} pages without a name, ${todo.filter(x => x.date).length} without a date`);
+for (const { url, name, date } of todo.slice(0, MOST)) {
   try {
     const r = await get(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const who = authors(await r.text());
-    if (who) { data.authors[url] = who; added.push(`${who} | ${url}`); } else none.push(url);
+    const html = await r.text(), who = name && authors(html), day = date && posted(html, url);
+    if (who) data.authors[url] = who;
+    if (day) data.dates[url] = day;
+    if (who || day) added.push(`${[who, day].filter(Boolean).join(", ")} | ${url}`);
+    if ((name && !who) || (date && !day)) none.push(`${[name && !who && "name", date && !day && "date"].filter(Boolean).join(" and ")} | ${url}`);
   } catch (e) { failed.push(`${url} (${e.message})`); }
-  await sleep(1000); // go easy on 1517
+  await sleep(1000); // go easy on them
 }
 if (added.length) await writeFile(FILE, JSON.stringify(data, null, 2) + "\n");
-console.log(`Added ${added.length}\n${added.join("\n")}\nNo contributor listed: ${none.length}\n${none.join("\n")}\nCouldn't be opened: ${failed.length}\n${failed.join("\n")}`);
+console.log(`Added ${added.length}\n${added.join("\n")}\nNot on the page: ${none.length}\n${none.join("\n")}\nCouldn't be opened: ${failed.length}\n${failed.join("\n")}`);

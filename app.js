@@ -177,11 +177,13 @@ const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cach
   accounts: new Set(j.hiddenAccounts || []), links: new Set((j.hiddenLinks || []).map(urlKey))
 })).catch(e => { console.error("Couldn't read community.json", e); return null; });
 
-// ---- authors for links that don't come with a name ----
-// authors.json lists them by web address. authors/collect.mjs adds 1517's every week. An empty name shows no author. If it can't be read, those rows just go without.
-let named = {};
+// ---- authors and dates for links that come without them ----
+// authors.json lists them by web address. authors/collect.mjs adds new ones every week. An empty name shows no author. If it can't be read, those rows just go without.
+let named = {}, dated = {};
 const namedPromise = getJson(new URL("authors.json", import.meta.url), { cache: "no-cache" }).then(j => {
-  named = Object.fromEntries(Object.entries(j.authors || {}).map(([u, who]) => [urlKey(u), who]));
+  const byPage = list => Object.fromEntries(Object.entries(list || {}).map(([u, x]) => [urlKey(u), x]));
+  named = byPage(j.authors);
+  dated = byPage(j.dates);
 }).catch(e => { console.error("Couldn't read authors.json", e); });
 
 // ---- signing in ----
@@ -1518,7 +1520,7 @@ function mediaKind(url) {
 const SOURCES = {
   "1517.org": "1517", "mbird.com": "Mockingbird", "ref.ly": "Logos", "logos.com": "Logos",
   "biblegateway.com": "Bible Gateway", "concordiatheology.org": "Concordia Theology",
-  "scholar.csl.edu": "Concordia Seminary"
+  "scholar.csl.edu": "Concordia Seminary", "pericopal.app": "Pericopal"
 };
 const KINDS = {
   "scholar.csl.edu": [[/^\/cs\d{4}\//, "Chapel sermon"], [/^\/lks\//, "Lectionary Kick-start"], [/^\/lal/, "Lectionary at Lunch"],
@@ -1528,6 +1530,7 @@ const KINDS = {
   "mbird.com": [[/^\/podcasts?\//, "Podcast"], [/./, "Article"]],
   // The seminary's feed links its Homiletical Helps as concordiatheology.org/?p=123.
   "concordiatheology.org": [[/^\/$/, "Homiletical Help"], [/./, "Article"]],
+  "pericopal.app": [[/^\/parallels\//, "Cross references"]],
   "youtube.com": [[/./, "Video"]], "youtu.be": [[/./, "Video"]]
 };
 // "Mockingbird", "Podcast"
@@ -1553,11 +1556,22 @@ function authorOf(url, m, desc) {
   return !who || who.length > 80 || NOT_A_NAME.test(who) || /^(https?:|@(?!\S+\.\S))/i.test(who) || source.includes(letters(who)) ? "" : who;
 }
 
+// When it was posted, or for a sermon, preached: "Jan 3, 2027". A date alone is stored as midnight
+// UTC; one with a time is read in Eastern time. The seminary files sermons with no known day under January 1.
+function dateOf(url, m) {
+  const given = m.publishedDate || dated[urlKey(url)], at = new Date(given || NaN), year = at.getUTCFullYear();
+  if (!(year >= 1900 && year <= new Date().getFullYear() + 1)) return "";
+  const alone = /^\d{4}-\d\d-\d\d(T00:00:00(\.0+)?Z)?$/.test(given);
+  if (alone && hostOf(url) === "scholar.csl.edu" && at.getUTCMonth() === 0 && at.getUTCDate() === 1) return String(year);
+  return at.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: alone ? "UTC" : "America/New_York" });
+}
+const FULL_DATE = /\b(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}\b/;
+
 // What a row says. Many titles only repeat the reading, which is already at the top of a
 // service's page, so there the part that tells them apart comes first.
 function rowText(it, onService) {
   const c = it.card.content, m = c.metadata || {}, u = webUrl(c.url), host = hostOf(c.url);
-  let title = (m.title || c.url).replace(/\s+[|–-]\s+(Concordia Theology|Mockingbird|1517)\s*$/i, "").trim();
+  let title = (m.title || c.url).replace(/\s+[|–-]\s+(Concordia Theology|Mockingbird|1517)\s*$| · Pericopal$/i, "").trim();
   let desc = (m.description || "").replace(/\s+/g, " ").trim(), x;
   const q = u.searchParams.get("search");
   if (host === "biblegateway.com" && q?.includes(";")) return { title: "All the readings", desc: q.split(";").map(s => s.trim()).join("; ") };
@@ -1565,8 +1579,8 @@ function rowText(it, onService) {
   if (host === "scholar.csl.edu") {
     title = title.replace(/^\d{2,3}[.-]\s+|^\d{2}-\d{2}\s+/, "");
     // These two lead with the preacher, so there's no author line.
-    if ((x = desc.match(/^Chapel Sermon by (.+?) from (.+?) on \w+, (\w+ \d+, \d{4})/))) return { title: x[1], desc: `${x[2]} · ${x[3]}` };
-    if ((x = desc.match(/^By (.+?), Published on \d\d\/\d\d\/(\d\d)\b/))) return { title: x[1], desc: `${title} · ${(x[2] > 50 ? 1900 : 2000) + Number(x[2])}` };
+    if ((x = desc.match(/^Chapel Sermon by (.+?) from (.+?) on \w+, (\w+ \d+, \d{4})/))) return { title: x[1], desc: m.publishedDate ? x[2] : `${x[2]} · ${x[3]}` };
+    if ((x = desc.match(/^By (.+?), Published on \d\d\/\d\d\/(\d\d)\b/))) return { title: x[1], desc: m.publishedDate ? title : `${title} · ${(x[2] > 50 ? 1900 : 2000) + Number(x[2])}` };
   }
   if (onService && host === "1517.org" && (x = title.match(/^(?:Old Testament|First Reading|Psalm|Epistle|Gospel): .+? \((.+)\)$/))) title = x[1];
   if (onService && host === "concordiatheology.org") title = title.split(/\s+[•·]\s+/).filter(p => !/\d:\d/.test(p)).join(" · ") || title;
@@ -1636,7 +1650,9 @@ function linkRow(it, ctx, canHide) {
   a.target = "_blank";
   a.rel = "noopener";
   const main = el("span", "main"), src = el("span", "src"), [source, kind] = sourceOf(c.url, m.siteName);
+  const when = FULL_DATE.test(title) ? "" : dateOf(c.url, m); // one date is enough: Homiletical Helps have their Sunday's in the title
   src.append(el("b", null, source), kind ? ` · ${kind}` : "");
+  if (when) src.append(" · ", el("span", "whole", when));
   main.append(el("span", "title", title), ...(author ? [el("span", "author", author)] : []), src);
   if (desc) main.append(el("span", "desc", desc));
 

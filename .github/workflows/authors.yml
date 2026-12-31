@@ -1,5 +1,6 @@
-# Every Tuesday afternoon, after the weekly build, this finds the authors of new 1517 links and
-# saves them in authors.json, which the site reads. No AI. To stop it: on GitHub, open Actions,
+# Every Tuesday afternoon, after the weekly build, this finds the authors of new 1517 links, and the
+# dates of 1517 videos and podcasts and Mockingbird links, and saves them in authors.json, which the
+# site reads. No AI. To stop it: on GitHub, open Actions,
 # then Author names, then the three dots, then Disable workflow. To run it now: Run workflow.
 name: Author names
 on:
@@ -31,11 +32,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           changed="$(git status --porcelain)"
-          if [ -z "$changed" ]; then echo "No new names this time."; exit 0; fi
+          if [ -z "$changed" ]; then echo "Nothing new this time."; exit 0; fi
           if [ "$changed" != " M authors.json" ]; then echo "Something besides authors.json changed, so nothing was saved: $changed"; exit 1; fi
           git config user.name "Pericopal author names"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "Author names: added from 1517" authors.json
+          git commit -qm "Author names and dates: added from 1517 and Mockingbird" authors.json
           git pull --rebase -q origin main
           gh auth setup-git
           git push -q origin HEAD:main
