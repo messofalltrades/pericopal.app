@@ -1545,6 +1545,8 @@ function sourceOf(url, siteName) {
 // "Editor" and opens the description with the real name: "By Robert Kolb Context Jesus has…".
 // (The M is for Leopoldo A. Sánchez M.)
 const BYLINE = /^[Bb]y (?:(?:Rev|Dr|Prof)\.? )*((?:\p{Lu}(?:\. ?| ))*\p{Lu}[\p{L}'’-]+ (?:\p{Lu}(?:\. ?| ))*(?:(?:[Vv]on|[Vv]an|[Dd]e|[Dd]er|St\.) )*\p{Lu}[\p{L}'’-]+(?:,? (?:Jr|Sr|M)\.)?),? /u;
+// The seminary credits every Lectionary Kick-start to the same three, but Semble keeps only the first.
+const KICKSTART = ["Peter Nafzger", "David Schmitt", "Jessica Bordeleau"];
 const NOT_A_NAME = /^(the )?(editors?|editorial (staff|team)|admin(istrator)?|staff|guest( (author|writer|contributor))?|unknown|anonymous)$/i;
 const letters = s => (s || "").toLowerCase().replace(/^the\s+|\.(org|com|net|edu)$|[^\p{L}\p{N}]/gu, "");
 function authorOf(url, m, desc) {
@@ -1553,6 +1555,8 @@ function authorOf(url, m, desc) {
   if (host === "concordiatheology.org" && BYLINE.test(desc)) return desc.match(BYLINE)[1];
   // First impressions can be signed with a handle, which always has a dot: @joelwerner.me. A site's own @name doesn't.
   const who = (typeof m.author === "string" ? m.author : "").replace(/\s+/g, " ").trim();
+  if (host === "scholar.csl.edu" && /^\/lks\/\d/.test(webUrl(url).pathname) && (!who || KICKSTART.includes(who)))
+    return `${KICKSTART.slice(0, -1).join(", ")} and ${KICKSTART.at(-1)}`;
   // A source's own name is already on the next line.
   const source = [sourceOf(url, m.siteName)[0], m.siteName, host].map(letters);
   return !who || who.length > 80 || NOT_A_NAME.test(who) || /^(https?:|@(?!\S+\.\S))/i.test(who) || source.includes(letters(who)) ? "" : who;
