@@ -95,8 +95,9 @@ def place(article, k):
         a0, z0 = sentences(after[1])[0]; rest = after[1][a0:z0]
     page = article["u"]
     if (d, n) >= ("Tr", 60) and d == "Tr": page = "power-and-primacy/power-and-jurisdiction-of-bishops/"
-    # bookofconcord.org can open at a paragraph in most articles (#sd-xi-0065). In the rest, the browser finds the words.
-    if d in ("AC", "SD", "Ep", "SA") and numbered and a not in ("Preface", "Rule and Norm", "Conclusion") or (d, a) == ("Ap", "VI"):
+    # bookofconcord.org can open at a paragraph in most articles (#sd-xi-0065). It numbers the others in
+    # some way not yet found, so those links name the words instead; if that fails, the article opens at its top.
+    if d in ("AC", "Ap", "SA", "Ep", "SD") and numbered and a not in ("Preface", "Rule and Norm", "Conclusion", "VII & VIII") and (d, a) != ("Ap", "V"):
         at = f"{d}-{a}-{n:04d}".lower().replace(" ", "-")
     else:
         start = re.search(r"[^\"'’“”‘—\[\]()]{20,70}(?=[\s,.;:])", text)
