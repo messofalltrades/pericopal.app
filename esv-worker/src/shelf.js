@@ -84,6 +84,11 @@ export class Shelf extends DurableObject {
     this.keep(q, out, true);
     return { status: out.status, body: out.body };
   }
+  // Where a long reading's sections start: verse numbers only, for the parallel-passages pages.
+  sections(slug, ids) {
+    if (ids) this.ctx.storage.kv.put(`sections ${slug}`, ids);
+    return ids || this.ctx.storage.kv.get(`sections ${slug}`) || null;
+  }
   count() {
     const all = this.all(), sum = list => list.reduce((n, x) => n + size(x), 0), ahead = all.filter(x => x.upcoming);
     return { texts: all.length, verses: sum(all), upcoming: { texts: ahead.length, verses: sum(ahead) }, loadedAhead: this.ctx.storage.kv.get("day") || null };

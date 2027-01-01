@@ -8,6 +8,7 @@
 //   GET /p/luke-2-40-52?v=0      ->  the passages linked to its first verse (?b=18 for one book)
 //   GET /list?service=2027-01-17+Epiphany+2  ->  that service's resources, saves and recommendations
 //   POST /changed                ->  a page's heads-up that records changed: ["at://...", ...]
+//   GET /check/luke-2-40-52      ->  whether that page's reading is on the shelf, without any Bible text
 //   GET /                        ->  whether the key works, how full the shelf is, and how the lists are
 //                                    doing, without any Bible text
 // The readings people are using are kept on a shelf (shelf.js), within Crossway's limits. Nothing else
@@ -56,6 +57,11 @@ export default {
         return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working",
           lists: await env.LISTS?.getByName("all", { locationHint: "enam" }).count().catch(() => "not working") || "not set up" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
       }
+      const checked = pathname.match(/^\/check\/([a-z0-9-]{3,80})$/)?.[1];
+      if (checked) {
+        const { ok, data } = await pageData(checked), got = ok && await keptReading(checked, data, shelfOf(env));
+        return say(200, { kept: !!got, verses: ok ? data.v.length : 0, withWords: got ? got.verses.filter(v => v.text).length : 0, sections: got ? got.verses.filter(v => v.section).length : 0 });
+      }
       if (request.headers.get("Origin") !== SITE) return say(403, { error: "This serves pericopal.app only." });
       if (pathname === "/text") {
         const { q, error } = typedQuery(searchParams.get("q"));
@@ -70,12 +76,17 @@ export default {
       }
       const page = pathname.match(/^\/p\/([a-z0-9-]{3,80})$/)?.[1];
       if (page) {
+        // The reading itself is usually on the shelf, and then Crossway isn't asked and nothing is counted.
+        const { ok, status, data } = await pageData(page), reading = !searchParams.has("v") && !searchParams.has("b"), shelf = shelfOf(env);
+        if (!ok) return status === 404 ? say(404, { error: "No such reading." }) : say(502, { error: "The reading can't be looked up right now." });
+        const kept = reading && await keptReading(page, data, shelf).catch(e => console.warn("The shelf didn't answer", e));
+        if (kept) return say(200, kept);
         // Rate limits set in wrangler.jsonc, as for typed texts.
         if (!env.PARA || !env.PARA_ALL) return say(503, { error: "Parallel passages aren't set up yet." });
         const who = request.headers.get("CF-Connecting-IP") || "unknown";
         if (!(await env.PARA.limit({ key: who })).success || !(await env.PARA_ALL.limit({ key: "all" })).success)
           return say(429, { error: "Too many requests. Try again in a minute." });
-        return parallels(page, searchParams, env.ESV_API_KEY, say);
+        return reading ? freshReading(page, data, shelf, env.ESV_API_KEY, say) : parallels(data, searchParams, env.ESV_API_KEY, say);
       }
       const id = pathname.match(/^\/([a-z0-9]{8,20})$/)?.[1];
       if (!id) return say(404, { error: "No such reading." });
@@ -110,22 +121,48 @@ async function answer(r, say) {
   return say(status, body);
 }
 
+// ---- the reading on a parallel-passages or Book of Concord page, verse by verse ----
+async function pageData(slug) {
+  const r = await fetch(`${SITE}/parallels/${slug}/data.json`);
+  return { ok: r.ok, status: r.status, data: r.ok ? await r.json() : null };
+}
+// The shelf's copy is the same text the main page shows, so sharing it takes no more room. It has no
+// headings. Only readings longer than LONG need to know where the sections start, to zoom in by
+// stretches (LIMIT in parallels.js), so for those the shelf also keeps the numbers of those verses.
+const LONG = 20;
+async function keptReading(slug, data, shelf) {
+  if (!shelf) return null;
+  const sections = data.v.length > LONG ? await shelf.sections(slug) : [];
+  const body = sections && await shelf.have(toQuery(data.ref));
+  return body ? cutUp(body, data, sections) : null;
+}
+function cutUp(body, data, sections) {
+  const verses = byVerse(body.passages.map(p => p.text), data.v);
+  for (const id of sections) { const v = verses[data.v.indexOf(id)]; if (v) v.section = true; }
+  return { verses };
+}
+// Not kept yet: Crossway is asked, and the shelf keeps the answer if there's room.
+async function freshReading(slug, data, shelf, key, say) {
+  if (shelf) try {
+    const sections = data.v.length > LONG ? await shelf.sections(slug) : [];
+    if (sections) {
+      const { status, body } = await shelf.text(toQuery(data.ref));
+      return say(status, status === 200 ? cutUp(body, data, sections) : body);
+    }
+  } catch (e) { console.warn("The shelf didn't answer", e); } // then ask Crossway directly
+  const r = await askCrossway(toQuery(data.ref), key, {
+    "include-headings": "true", "include-heading-horizontal-lines": "true", "horizontal-line-length": "10"
+  });
+  if (!r.ok) return answer(r, say);
+  const verses = byVerse((await r.json()).passages || [], data.v);
+  if (data.v.length > LONG && verses.some(v => v.text))
+    await shelf?.sections(slug, data.v.filter((_, i) => verses[i].section)).catch(e => console.warn("The sections weren't kept", e));
+  return say(200, { verses });
+}
+
 // Parallel passages. Only what the site itself lists for a reading (parallels/<slug>/data.json)
 // can be asked for. Crossway allows 500 verses, and half of any book, at a time.
-async function parallels(slug, query, key, say) {
-  const found = await fetch(`${SITE}/parallels/${slug}/data.json`);
-  if (found.status === 404) return say(404, { error: "No such reading." });
-  if (!found.ok) return say(502, { error: "The reading can't be looked up right now." });
-  const data = await found.json();
-
-  if (!query.has("v") && !query.has("b")) {
-    const r = await askCrossway(toQuery(data.ref), key, {
-      "include-headings": "true", "include-heading-horizontal-lines": "true", "horizontal-line-length": "10"
-    });
-    if (!r.ok) return answer(r, say);
-    return say(200, { verses: byVerse((await r.json()).passages || [], data.v) });
-  }
-
+async function parallels(data, query, key, say) {
   const number = name => /^\d{1,3}$/.test(query.get(name) || "") ? Number(query.get(name)) : null;
   const v = number("v"), b = number("b"), from = number("from") ?? 0, to = number("to") ?? data.v.length - 1;
   const wanted = data.l.filter(([i, o]) => v !== null ? i === v : o === b && i >= from && i <= to);

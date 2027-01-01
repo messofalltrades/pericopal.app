@@ -35,6 +35,8 @@ The Worker's own address shows how many services are ready, when it last heard a
 `/parallels/<slug>/` pages ask this Worker at `/p/<slug>` for the reading, and with `?v=` or `?b=`
 for the passages linked to one verse or book. Only passages listed in that page's `data.json`
 are served, within 500 verses and half of any book. AI tools testing a page must add `?sample`.
+The reading itself comes from the shelf when it's there, and then it isn't counted against the limit
+for one person. `/check/<slug>` says whether it's there, without showing any Bible text.
 The pages are built by `tools/build_parallels.py`; `parallels/index.json` maps each reading to its page.
 
 The Book of Concord pages (`/concord/<slug>/`, built by `tools/build_concord.py`) ask for the same
