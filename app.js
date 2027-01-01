@@ -2078,6 +2078,16 @@ async function showService(pack, rkey, keep) {
     start();
     $("live").textContent = r.ref;
   }
+  // The lists on either side load quietly once this one is up, so changing readings doesn't wait on
+  // them. The Bible text doesn't: Crossway allows the whole site 60 lookups a minute, so the next
+  // text loads only when a swipe begins.
+  function loadBeside() {
+    const i = readings.indexOf(r);
+    for (const x of [readings[i - 1], readings[i + 1]]) if (x) loadItems(x.uri).then(({ items }) => {
+      if (!texts.has(x.uri)) texts.set(x.uri, { ref: x.ref, logos: logosOf(items), recs: null });
+      return recsFor(texts.get(x.uri));
+    }).catch(e => console.warn(e));
+  }
   function openTab(i) {
     held.tab = i;
     closeRows();
@@ -2267,6 +2277,7 @@ async function showService(pack, rkey, keep) {
       mineCtx.order = popularOrder([...got.list, ...got.extra], mineCtx);
       loaded = got;
       keepFocus(draw);
+      loadBeside();
       if (!soon) extra.then(() => helped(mineCtx, loaded.list)).then(x => { if (still()) { addExtra(mineCtx, loaded, x); keepFocus(resources); } });
     } catch (e) {
       if (!still()) return;
