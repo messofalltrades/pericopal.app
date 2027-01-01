@@ -3,7 +3,7 @@
    Testament and gold to the New. Everything else stays as quiet as the rest of the site. */
 * { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: var(--body)/1.6 var(--font); }
-#app { max-width: 760px; height: 100vh; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; }
+#app { --up: 0; --rest: 64px; --panel: 214px; position: relative; max-width: 760px; height: 100vh; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; }
 [hidden] { display: none !important; }
 a { color: var(--blue); }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -23,23 +23,46 @@ main { position: relative; flex: 1 1 0; min-height: 0; }
 main svg { position: absolute; inset: 0; display: block; }
 .thread { fill: none; }
 .status { margin: 0; padding: 20px; font-size: var(--small); font-style: italic; color: var(--muted); }
-.node, .book { position: absolute; display: flex; align-items: center; line-height: 1; white-space: nowrap; }
-.node { left: 0; justify-content: flex-end; font-weight: 700; color: var(--blue); }
-.node:disabled { font-weight: 400; color: var(--muted); cursor: default; }
-.book { right: 0; }
-.node span, .book span { padding: 2px 4px; border-radius: 3px; }
-.picking .node, .picking .book { opacity: .35; }
-.picking .on, .picking .near { opacity: 1; }
-.picking .under { opacity: 0; } /* a small neighbor the picked book, drawn larger, would cover */
+/* Each side takes taps and slides as a whole; its buttons are for keyboards and screen readers. */
+.side { position: absolute; top: 0; bottom: 0; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.left { left: 0; }
+.right { right: 0; }
+.side button { position: absolute; display: flex; align-items: center; line-height: 1; white-space: nowrap; pointer-events: none; }
+.side span { padding: 1px 4px; border-radius: 3px; }
+.verse { left: 0; justify-content: flex-end; font-weight: 700; color: var(--blue); }
+.verse.bare { font-weight: 400; color: var(--muted); }
+.book { left: 0; right: 0; justify-content: space-between; padding-right: 14px; }
+.book small { font-size: var(--count); font-weight: 400; color: var(--muted); }
+.picking .side button { opacity: .5; }
+.picking .side .on, .picking .side .near { opacity: 1; }
+.picking .side .under { opacity: 0; } /* a small neighbor the picked book, drawn larger, would cover */
 .book.near { font-weight: 700; }
-.on { z-index: 1; }
-.on span { padding-block: 4px; font-weight: 700; color: var(--navy); background: var(--light-gold); }
+.side .on { z-index: 1; }
+.side .on span { font-weight: 700; color: var(--navy); background: var(--light-gold); }
+.verse.on span { padding-block: 3px; }
 
-footer { flex: none; display: flex; align-items: center; gap: 8px; height: calc(76px + env(safe-area-inset-bottom)); padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); }
+/* --up goes from 0 to 1 as the panel rises, and the footer's room grows with it, so the map shrinks. */
+footer { flex: none; height: calc(var(--rest) + (var(--panel) - var(--rest)) * var(--up) + env(safe-area-inset-bottom)); padding: 6px 20px 0; overflow: hidden; opacity: calc(1 - 2 * var(--up)); }
 footer p { margin: 0; font-size: var(--small); line-height: 1.45; }
 footer small { display: block; margin-top: 2px; font-size: var(--tiny); color: var(--muted); }
-.read { flex: 1; min-height: 48px; padding: 9px 14px; font-size: var(--small); color: var(--bg); background: var(--blue); border-radius: 6px; }
-.quiet { flex: none; min-height: 48px; padding: 9px 8px; font-size: var(--small); color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+#panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; height: calc(var(--panel) + env(safe-area-inset-bottom));
+         padding: 4px 8px calc(14px + env(safe-area-inset-bottom)) 20px; color: var(--cream); background: var(--dark-blue); border-radius: 16px 16px 0 0;
+         transform: translateY(calc(100% * (1 - var(--up)))); }
+#panel :focus-visible { outline-color: var(--light-gold); }
+#panel .icon { color: var(--light-gold); }
+.bar { flex: none; display: flex; align-items: center; height: 44px; }
+.bar h2 { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; font-size: var(--small); line-height: 1.4; white-space: nowrap; }
+.bar h2 a, .bar h2 small { font-size: var(--tiny); font-weight: 400; color: var(--cream); }
+.words { flex: 1 1 0; min-height: 0; padding-right: 12px; overflow-y: auto; overscroll-behavior: contain; }
+.words p { margin: 0; font-family: var(--book); font-size: var(--body); line-height: 1.5; white-space: pre-line; }
+.words .status { padding: 0; font-family: var(--font); font-size: var(--small); color: var(--cream); }
+.words .line { display: flex; gap: 8px; }
+.line b { flex: none; font: 700 var(--tiny)/24px var(--font); color: var(--light-gold); }
+.line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.go { flex: none; padding: 8px 12px 0 0; font-size: var(--small); }
+.go p { margin: 0; line-height: 48px; }
+.read { width: 100%; min-height: 48px; font-size: var(--small); color: var(--dark-blue); background: var(--cream); border-radius: 6px; }
+@media (max-height: 520px) { #app { --panel: 166px; } }
 
 /* The passages, on a sheet like First impressions' */
 dialog { width: 100%; max-width: 760px; height: 88dvh; max-height: 88dvh; margin: auto auto 0; padding: 0; color: var(--ink); background: var(--card);
