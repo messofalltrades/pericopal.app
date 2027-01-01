@@ -2,11 +2,16 @@
 // This holds Crossway's key so it never reaches a browser. It answers for Pericopal's own readings,
 // by collection id, and for one text someone types into First impressions, a few times a minute.
 //   GET /3n56vykjys722           ->  { "passages": [{ "ref": "Luke 2:40–52", "text": "[40] ..." }] }
+//       ?ref=Luke+2:40-52            what the page thinks it says. If that's on the shelf, it's sent at once
 //   GET /text?q=Romans+8:28-39   ->  the same, for a typed reference
 //   GET /p/luke-2-40-52          ->  that reading verse by verse, for its parallel-passages page
 //   GET /p/luke-2-40-52?v=0      ->  the passages linked to its first verse (?b=18 for one book)
-//   GET /                        ->  whether the key works, without any Bible text
-// Nothing is stored or logged. Crossway's terms: https://api.esv.org/
+//   GET /                        ->  whether the key works and how full the shelf is, without any Bible text
+// The readings people are using are kept on a shelf (shelf.js), within Crossway's limits. Nothing else
+// is stored, and nothing about who asked. Crossway's terms: https://api.esv.org/
+
+import { askCrossway, readAnswer, toQuery } from "./crossway.js";
+export { Shelf } from "./shelf.js";
 
 const SITE = "https://pericopal.app";
 const RECORDS = "https://brittlegill.us-west.host.bsky.network/xrpc/com.atproto.repo.getRecord" +
@@ -24,7 +29,8 @@ export default {
       if (!env.ESV_API_KEY) return say(503, { error: "The ESV key hasn't been added yet." });
       if (pathname === "/") {
         const r = await askCrossway("John 11:35", env.ESV_API_KEY);
-        return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL) }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
+        const kept = await shelfOf(env)?.count().catch(() => null);
+        return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
       }
       if (request.headers.get("Origin") !== SITE) return say(403, { error: "This serves pericopal.app only." });
       if (pathname === "/text") {
@@ -50,25 +56,34 @@ export default {
       const id = pathname.match(/^\/([a-z0-9]{8,20})$/)?.[1];
       if (!id) return say(404, { error: "No such reading." });
 
+      // Everything on the shelf is one of Pericopal's readings, so a text that's there needs no looking up.
+      const shelf = shelfOf(env), said = (searchParams.get("ref") || "").slice(0, 120);
+      const kept = said && await shelf?.have(toQuery(said)).catch(e => console.warn("The shelf didn't answer", e));
+      if (kept) return say(200, kept);
+
       const found = await fetch(RECORDS + id);
       if (found.status === 400 || found.status === 404) return say(404, { error: "No such reading." });
       if (!found.ok) return say(502, { error: "The reading can't be looked up right now." });
       const { name, description } = (await found.json()).value || {};
       if (!READING_NAME.test(name || "")) return say(404, { error: "No such reading." });
 
-      return answer(await askCrossway(toQuery((description || "").split(" · ")[0]), env.ESV_API_KEY), say);
+      const q = toQuery((description || "").split(" · ")[0]);
+      try {
+        if (shelf) { const { status, body } = await shelf.text(q); return say(status, body); }
+      } catch (e) { console.warn("The shelf didn't answer", e); } // then ask Crossway directly
+      return answer(await askCrossway(q, env.ESV_API_KEY), say);
     } catch (e) {
       return say(502, { error: "The text can't be loaded right now." });
     }
   }
 };
 
+// The one shelf for the whole site, near Michigan.
+const shelfOf = env => env.SHELF?.getByName("esv", { locationHint: "enam" });
+
 async function answer(r, say) {
-  if (r.status === 429) return say(429, { error: "Too many requests. Try again in a minute." });
-  if (!r.ok) return say(502, { error: "The text can't be loaded right now." });
-  const got = await r.json();
-  if (!got.passages?.length) return say(404, { error: "No text found for that reference." });
-  return say(200, { passages: got.passages.map((text, i) => ({ ref: got.passage_meta?.[i]?.canonical || "", text })) });
+  const { status, body } = await readAnswer(r);
+  return say(status, body);
 }
 
 // Parallel passages. Only what the site itself lists for a reading (parallels/<slug>/data.json)
@@ -155,17 +170,6 @@ export function byVerse(passages, ids) {
   return out;
 }
 
-function askCrossway(q, key, more = {}) {
-  const params = new URLSearchParams({
-    q, "include-passage-references": "false", "include-headings": "false", "include-footnotes": "false",
-    "include-verse-numbers": "true", "include-first-verse-numbers": "true",
-    "include-short-copyright": "false", // the page shows (ESV), the link and the notice itself
-    "indent-paragraphs": "0", "indent-poetry": "true", "indent-poetry-lines": "4",
-    "indent-declares": "8", "indent-psalm-doxology": "4", "line-length": "0", ...more
-  });
-  return fetch(`https://api.esv.org/v3/passage/text/?${params}`, { headers: { Authorization: `Token ${key}` } });
-}
-
 // One typed text: a book, then a chapter or verses, from two chapters at most. Crossway allows half
 // a book at a time, so the shortest books get less.
 const SHORT_BOOK = /^(joel|nah|hab|zep|hag|2 ?th|tit|2 ?pe?t)/i;
@@ -195,32 +199,4 @@ export function typedQuery(typed) {
   if (parts.some(p => p.end < p.start || (p.start === p.end && p.to < p.from))) return say("Check the numbers in that reference.");
   if (chapters > (SHORT_BOOK.test(book) ? 1 : 2)) return say(`That's too long to show at once. Try ${SHORT_BOOK.test(book) ? "one chapter" : "two chapters"} or less.`);
   return { q: ref };
-}
-
-// Lectionary references say more than Crossway's search understands. Optional verses are
-// included, half verses become whole ones, and "or" gives both texts:
-//   "Isaiah 30:(8-14) 15-17"  -> "Isaiah 30:8-17"
-//   "Romans 8:31b-39"         -> "Romans 8:31-39"
-//   "Mark 2:23-28 (3:1-6)"    -> "Mark 2:23-28;Mark 3:1-6"
-export function toQuery(reference) {
-  return reference.replace(/[–—]/g, "-").split(/\s+or\s+/i).map(oneBook).join(";");
-}
-function oneBook(ref) {
-  const m = ref.trim().match(/^((?:[1-3] )?[A-Za-z][A-Za-z ]*?) (\d.*)$/);
-  if (!m || !m[2].includes(":")) return ref.trim(); // "Psalm 29", "Jude 20-25"
-  const [, book, rest] = m, parts = [];
-  let chapter = null;
-  for (const token of rest.replace(/(\d)[a-d]\b/g, "$1").split(/[\s,;()]+/).filter(Boolean)) {
-    const t = token.match(/^(?:(\d+):)?(?:(\d+)(?:-(?:(\d+):)?(\d+))?)?$/);
-    if (!t) return ref.trim();
-    if (t[1]) chapter = Number(t[1]);
-    if (!t[2]) continue; // "30:" on its own, before "(8-14)"
-    const from = Number(t[2]), endChapter = Number(t[3] || chapter), to = Number(t[4] || t[2]);
-    const last = parts[parts.length - 1];
-    if (last && last.endChapter === chapter && from === last.to + 1) Object.assign(last, { endChapter, to });
-    else parts.push({ chapter, from, endChapter, to });
-    chapter = endChapter;
-  }
-  return parts.map(p => `${book} ${p.chapter}:${p.from}` +
-    (p.endChapter !== p.chapter ? `-${p.endChapter}:${p.to}` : p.to !== p.from ? `-${p.to}` : "")).join(";");
 }

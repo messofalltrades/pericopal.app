@@ -1786,8 +1786,9 @@ function section(title, nodes) {
 
 // ---- the Bible text ----
 // The ESV comes from Crossway through a small Cloudflare Worker (esv-worker in this repository)
-// that holds the key and answers only for Pericopal's own readings. Nothing is stored: a passage
-// stays in memory while its service is open. Crossway's terms bar AI systems from reading the
+// that holds the key and answers only for Pericopal's own readings. The Worker keeps one shared copy
+// of the texts people are using, within Crossway's limits. Here, a passage stays in memory while its
+// service is open. Crossway's terms bar AI systems from reading the
 // text, so anyone checking this page with one should add ?sample to the address.
 const ESV_URL = "https://pericopal-esv.joelwerner10.workers.dev"; // the Worker in esv-worker/
 const useSample = !ESV_URL || new URLSearchParams(location.search).has("sample");
@@ -1796,7 +1797,7 @@ function loadPassage(reading, base) {
   if (passages.base !== base) passages = { base, got: new Map() };
   const { got } = passages;
   if (!got.has(reading.rkey)) {
-    got.set(reading.rkey, getJson(`${ESV_URL}/${reading.rkey}`, { signal: AbortSignal.timeout(15000) }));
+    got.set(reading.rkey, getJson(`${ESV_URL}/${reading.rkey}?ref=${encodeURIComponent(reading.ref)}`, { signal: AbortSignal.timeout(15000) }));
     got.get(reading.rkey).catch(() => got.delete(reading.rkey));
   }
   return got.get(reading.rkey);
@@ -2078,15 +2079,18 @@ async function showService(pack, rkey, keep) {
     start();
     $("live").textContent = r.ref;
   }
-  // The lists on either side load quietly once this one is up, so changing readings doesn't wait on
-  // them. The Bible text doesn't: Crossway allows the whole site 60 lookups a minute, so the next
-  // text loads only when a swipe begins.
+  // The lists and texts on either side load quietly once this reading is up, so changing readings
+  // doesn't wait on them. Texts from the Archive don't, because they usually aren't among the ones the
+  // Worker keeps and Crossway allows the whole site 60 lookups a minute. They load when a swipe begins.
   function loadBeside() {
     const i = readings.indexOf(r);
-    for (const x of [readings[i - 1], readings[i + 1]]) if (x) loadItems(x.uri).then(({ items }) => {
-      if (!texts.has(x.uri)) texts.set(x.uri, { ref: x.ref, logos: logosOf(items), recs: null });
-      return recsFor(texts.get(x.uri));
-    }).catch(e => console.warn(e));
+    for (const x of [readings[i - 1], readings[i + 1]].filter(Boolean)) {
+      if (!useSample && isAhead(pack.date)) loadPassage(x, base).catch(() => {});
+      loadItems(x.uri).then(({ items }) => {
+        if (!texts.has(x.uri)) texts.set(x.uri, { ref: x.ref, logos: logosOf(items), recs: null });
+        return recsFor(texts.get(x.uri));
+      }).catch(e => console.warn(e));
+    }
   }
   function openTab(i) {
     held.tab = i;

@@ -9,6 +9,10 @@
   // Settings made in the Cloudflare dashboard stay as they are when this is deployed again.
   // The key is the secret ESV_API_KEY. It is set there and never written in this repository.
   "keep_vars": true,
+  // The shelf that keeps the texts people are using (esv-worker/src/shelf.js). The migration tells
+  // Cloudflare to make it the first time. Never change or remove that line once it's been deployed.
+  "durable_objects": { "bindings": [{ "name": "SHELF", "class_name": "Shelf" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shelf"] }],
   // For texts people type into First impressions: 10 a minute for one person, 30 for everyone.
   "ratelimits": [
     { "name": "TYPED", "namespace_id": "3701", "simple": { "limit": 10, "period": 60 } },
