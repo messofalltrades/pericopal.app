@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Comparing the lists</title>
+<style>body { margin: 20px; font: 14px/1.5 ui-monospace, Menlo, monospace; } iframe { width: 390px; height: 500px; border: 1px solid #999; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+<!-- For whoever works on the site. It opens the real page twice for each reading, once reading people's
+     accounts and once from the shared list (esv-worker/src/lists.js), and says whether every row is the
+     same. It uses sample text, never the ESV. ?from=2027-01-01 and ?to= choose services, ?only=Go one reading. -->
+<h1>Comparing the lists</h1>
+<pre id="out">Starting…</pre>
+<div id="frames"></div>
+<script type="module">
+const q = new URLSearchParams(location.search), out = document.getElementById("out"), sleep = ms => new Promise(r => setTimeout(r, ms)), lines = [];
+const say = () => { out.textContent = lines.join("\n"); };
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Detroit" }).format();
+const colls = [];
+for (let cursor = ""; ;) {
+  const r = await (await fetch(`https://brittlegill.us-west.host.bsky.network/xrpc/com.atproto.repo.listRecords?repo=did:plc:try6z4oskna2c5b6t3prmayd&collection=network.cosmik.collection&limit=100${cursor && `&cursor=${cursor}`}`)).json();
+  colls.push(...r.records);
+  if (!r.records.length || !r.cursor) break;
+  cursor = r.cursor;
+}
+const readings = colls.map(c => ({ rkey: c.uri.split("/").pop(), m: c.value.name.match(/^((?:OT|R1|Ps|Ep|Go)(?: Alt)?) ((\d{4}-\d{2}-\d{2}) .*)$/) })).filter(x => x.m)
+  .map(x => ({ rkey: x.rkey, code: x.m[1], service: x.m[2], date: x.m[3] }))
+  .filter(x => x.date >= (q.get("from") || today) && x.date <= (q.get("to") || "9") && (!q.get("only") || x.code === q.get("only"))).sort((a, b) => a.service.localeCompare(b.service));
+
+// Opens one reading and waits until its rows have stopped changing.
+async function open(rkey, shared) {
+  const f = document.createElement("iframe"), began = performance.now();
+  f.src = `/?sample${shared ? "&shared" : ""}#c/${rkey}`;
+  document.getElementById("frames").replaceChildren(f);
+  const read = () => [...(f.contentDocument?.querySelectorAll("#tabs button, #resources .res") || [])].map(r => r.innerText.replace(/\s+/g, " ").trim());
+  let rows = [], still = 0, shown = 0;
+  while (performance.now() - began < 40000 && still < 25) {
+    await sleep(100);
+    const now = read(), listed = f.contentDocument?.querySelector("#resources ul.rows");
+    if (listed && !shown) shown = performance.now() - began;
+    still = listed && now.join("|") === rows.join("|") ? still + 1 : 0;
+    rows = now;
+  }
+  const asked = f.contentWindow.performance.getEntriesByType("resource").map(e => new URL(e.name)).filter(u => u.host !== location.host);
+  return { rows, shown, asked: asked.length, used: asked.some(u => u.pathname === "/list") };
+}
+let same = 0, order = 0, wrong = 0, unused = 0, a0 = 0, b0 = 0, a1 = 0, b1 = 0;
+for (const r of readings) {
+  const a = await open(r.rkey, false), b = await open(r.rkey, true), mix = l => [...l].sort().join("|");
+  const how = a.rows.join("|") === b.rows.join("|") ? "same" : mix(a.rows) === mix(b.rows) ? "same rows, other order" : "DIFFERENT";
+  if (how === "same") same++; else if (how === "DIFFERENT") wrong++; else order++;
+  if (!b.used) unused++;
+  a0 += a.asked; b0 += b.asked; a1 += a.shown; b1 += b.shown;
+  lines.push(`${r.service} ${r.code}: ${how}, ${a.rows.length - 2} rows, ${a.asked} > ${b.asked} requests, ${(a.shown / 1000).toFixed(1)} > ${(b.shown / 1000).toFixed(1)} s${b.used ? "" : ", DIDN'T USE THE SHARED LIST"}`);
+  if (how !== "same") for (const [x, y] of a.rows.map((x, i) => [x, b.rows[i]]).filter(([x, y]) => x !== y).slice(0, 2)) lines.push(`   accounts: ${x}\n   shared:   ${y}`);
+  say();
+}
+const n = readings.length || 1;
+lines.push(`DONE: ${same} same, ${order} in another order, ${wrong} different, ${unused} without the shared list. Each visit, on average: ${Math.round(a0 / n)} > ${Math.round(b0 / n)} requests, ${(a1 / n / 1000).toFixed(1)} > ${(b1 / n / 1000).toFixed(1)} s to the list.`);
+say();
+</script>
+</body>
+</html>

@@ -95,7 +95,8 @@ export class Lists extends DurableObject {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS ${q}`);
     this.made = new Map();     // service -> the list as it was last sent, until something changes
     this.finding = new Map();  // people being looked up, so several records at once make one request
-    this.visited = 0;
+    // Cloudflare puts this to sleep between listens, so anything that has to last is kept in storage.
+    this.visited = this.kv.get("visited") || 0;
     this.sweep = null;         // while Pericopal's own account is being read through: the addresses seen
   }
   all(q, ...args) { return this.sql.exec(q, ...args).toArray(); }
@@ -107,12 +108,14 @@ export class Lists extends DurableObject {
 
   // One service's list, as JSON ready to send. Null if it isn't ready, or if nothing has been heard lately.
   async list(service) {
-    const idle = Date.now() - this.visited > LINGER;
+    const idle = Date.now() - this.visited > LINGER, day = detroit(), sent = this.kv.get("sent");
     this.visited = Date.now();
+    this.kv.put("visited", this.visited);
     await this.wake();
     if (idle) { const next = await this.ctx.storage.getAlarm(); if (next > Date.now() + BUSY) await this.ctx.storage.setAlarm(Date.now() + 1000); }
     if (Date.now() - (this.kv.get("heard") || 0) > DEAF || !this.one("SELECT checked FROM services WHERE name = ?", service)?.checked) return null;
     if (!this.made.has(service)) this.made.set(service, JSON.stringify(this.make(service)));
+    this.kv.put("sent", { day, lists: (sent?.day === day ? sent.lists : 0) + 1 });
     return this.made.get(service);
   }
   make(service) {
@@ -136,7 +139,8 @@ export class Lists extends DurableObject {
     await this.wake();
     const n = t => this.one(`SELECT COUNT(*) AS n FROM ${t}`).n;
     return { services: n("services"), ready: this.one("SELECT COUNT(*) AS n FROM services WHERE checked IS NOT NULL").n, links: n("links"), sermons: n("sermons"), recommendations: n("recs"),
-      waiting: n("jobs"), heard: this.kv.get("heard") ? `${Math.round((Date.now() - this.kv.get("heard")) / 1000)} seconds ago` : "not yet", eachListenTakes: this.took ? `${(this.took / 1000).toFixed(1)} seconds` : null, lastCheck: this.kv.get("last") || null };
+      waiting: n("jobs"), heard: this.kv.get("heard") ? `${Math.round((Date.now() - this.kv.get("heard")) / 1000)} seconds ago` : "not yet", eachListenTakes: this.kv.get("took") ? `${(this.kv.get("took") / 1000).toFixed(1)} seconds` : null,
+      sent: this.kv.get("sent") || null, lastCheck: this.kv.get("last") || null };
   }
 
   // A page's heads-up. Each record is read from the account it's in, so this can't be used to plant anything.
@@ -191,10 +195,10 @@ export class Lists extends DurableObject {
       ws.accept();
     });
     try { ws.close(1000, "Caught up"); } catch (e) {}
-    this.took = this.took ? this.took * .9 + (Date.now() - began) * .1 : Date.now() - began;
+    const took = Date.now() - began, usual = this.kv.get("took") || took;
     this.ctx.storage.transactionSync(() => {
       for (const e of events) this.apply(`at://${e.did}/${e.collection}/${e.rkey}`, e.operation === "delete" ? null : { cid: e.cid, value: e.record });
-      if (last) { this.kv.put("cursor", last); this.kv.put("heard", Date.now()); }
+      if (last) { this.kv.put("cursor", last); this.kv.put("heard", Date.now()); this.kv.put("took", usual * .9 + took * .1); }
     });
     return caughtUp || !last;
   }
