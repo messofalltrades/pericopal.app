@@ -63,7 +63,7 @@ export default {
       if (tried) {
         if (!env.TYPED || !(await env.TYPED.limit({ key: "try" })).success) return say(429, { error: "Too many requests." });
         const { ok, data } = await pageData(tried[2]);
-        return ok ? say(200, await tryWhole(data, tried[1], env.ESV_API_KEY)) : say(404, { error: "No such reading." });
+        return ok ? say(200, await tryWhole(/^\d+$/.test(searchParams.get("v") || "") ? { ...data, l: data.l.filter(([i]) => i === Number(searchParams.get("v"))) } : data, tried[1], env.ESV_API_KEY)) : say(404, { error: "No such reading." });
       }
       const checked = pathname.match(/^\/check\/([a-z0-9-]{3,80})$/)?.[1];
       if (checked) {
