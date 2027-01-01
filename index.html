@@ -130,6 +130,11 @@
     { outline: 3px solid var(--blue); outline-offset: -3px; }
 
   /* ---- one service: the text, then its resources ---- */
+  /* Swiping, on touch screens: what slides is cut off at the edge of the screen, and a short list
+     keeps enough room below it to swipe in and to hold the page still while another one loads. */
+  #service { margin: 0 -20px; padding: 0 20px; overflow-x: clip; }
+  @media (pointer: coarse) { #resources { min-height: 75vh; min-height: 75svh; } }
+  .refrow, .tabrow { scroll-margin-top: 10px; }
   .svc { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; min-height: 44px; margin: -8px 0 4px; font-size: var(--small); }
   .svc p { margin: 0; font-weight: 700; }
   #readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -561,6 +566,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=42"></script>
+<script type="module" src="/app.js?v=43"></script>
 </body>
 </html>

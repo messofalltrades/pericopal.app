@@ -1858,6 +1858,76 @@ function samplePassage(ref) {
   return frag;
 }
 
+// ---- swiping between readings, and between the two lists ----
+// On a touch screen, a swipe above the tabs opens the next reading or the one before, and a swipe
+// below them moves between Resources and My resources. It's only a shortcut: the buttons do the
+// same and stay. A mouse or a trackpad never swipes, because dragging a mouse selects text and a
+// sideways trackpad swipe is the browser's own Back and Forward. So are the edges of a phone's screen.
+let beside = null; // (below the tabs?, 1 or -1) -> how to open what's on that side, or null at the end
+const intoView = n => { if (n.getBoundingClientRect().top < 0) n.scrollIntoView(); };
+{
+  const area = $("serviceBody"), EDGE = 24, calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const moving = low => low ? [$("resources")] : [$("ref").parentNode, $("text")];
+  const at = x => x ? `translateX(${Math.round(x)}px)` : "none";
+  const place = (low, x) => { if (!calm.matches) for (const n of moving(low)) n.style.transform = x ? at(x) : ""; };
+  const glide = (low, from, to, ms) => calm.matches ? Promise.resolve() : Promise.all(moving(low).map(n =>
+    n.animate([{ transform: at(from.x), opacity: from.o ?? 1 }, { transform: at(to.x), opacity: to.o ?? 1 }], { duration: ms, easing: "ease-out" }).finished.catch(() => {})));
+  let drag = null, turning = false;
+
+  const back = d => { place(d.low, 0); glide(d.low, { x: d.shown }, { x: 0 }, 160); };
+  async function turn(d, to) {
+    const side = Math.sign(d.dx), far = Math.min(160, innerWidth * .4);
+    turning = true;
+    place(d.low, 0);
+    try {
+      await glide(d.low, { x: d.shown }, { x: side * Math.max(far, Math.abs(d.shown)), o: 0 }, 110);
+      to.open();
+    } finally { turning = false; }
+    glide(d.low, { x: -side * far / 2, o: 0 }, { x: 0 }, 180);
+  }
+  function move(e) {
+    const d = drag, t = e.touches[0];
+    if (!d || e.touches.length > 1) return;
+    const dx = t.clientX - d.x, dy = t.clientY - d.y;
+    if (!d.on) {
+      if (Math.hypot(dx, dy) < 8) return;
+      // Scrolling, holding to select words, or a scroll that has already begun: not a swipe.
+      if (Math.abs(dx) < Math.abs(dy) * 1.3 || e.timeStamp - d.since > 400 || !e.cancelable) { stop(); return; }
+      d.on = true;
+      beside?.(d.low, dx < 0 ? 1 : -1)?.warm?.();
+    }
+    if (e.cancelable) e.preventDefault();
+    const ms = Math.max(1, e.timeStamp - d.last);
+    d.speed = .6 * (dx - d.dx) / ms + .4 * d.speed;
+    d.last = e.timeStamp;
+    d.dx = dx;
+    d.shown = beside?.(d.low, dx < 0 ? 1 : -1) ? dx : dx * .2; // nothing on that side: it barely gives
+    place(d.low, d.shown);
+  }
+  function stop() { const d = drag; drag = null; d?.ear.abort(); return d?.on ? d : null; }
+  function end(e) {
+    const d = stop();
+    if (!d) return;
+    if (e.cancelable) e.preventDefault(); // so the row under the finger isn't tapped too
+    const way = Math.sign(d.dx), speed = e.timeStamp - d.last > 80 ? 0 : d.speed * way; // held still, then let go
+    const to = beside?.(d.low, -way), px = Math.abs(d.dx);
+    if (to && speed > -.2 && (px > Math.min(110, innerWidth * .28) || px > 24 && speed > .35)) turn(d, to); else back(d);
+  }
+  area.addEventListener("touchstart", e => {
+    const was = stop(), t = e.touches[0];
+    if (was) back(was);
+    if (turning || e.touches.length > 1 || t.clientX < EDGE || t.clientX > innerWidth - EDGE ||
+      (window.visualViewport?.scale || 1) > 1.01 || getSelection()?.isCollapsed === false) return;
+    const ear = new AbortController(), on = { signal: ear.signal };
+    drag = { x: t.clientX, y: t.clientY, since: e.timeStamp, last: e.timeStamp, low: Boolean(e.target.closest(".tabrow, #resources")), on: false, dx: 0, shown: 0, speed: 0, ear };
+    // Heard on what was touched, because the list can be redrawn while a finger is on it.
+    e.target.addEventListener("touchmove", move, { ...on, passive: false });
+    e.target.addEventListener("touchend", end, on);
+    e.target.addEventListener("touchcancel", () => { const d = stop(); if (d) back(d); }, on);
+  }, { passive: true });
+  area.addEventListener("touchmove", () => {}, { passive: false }); // Safari needs one here from the start to let a swipe hold the page still
+}
+
 // ---- one service: the text, then its resources ----
 const SHORT = { OT: "OT", R1: "First", Ps: "Psalm", Ep: "Epistle", Go: "Gospel" };
 let held = null;       // the service on the first tab: { base, rkey, tab }
@@ -1999,6 +2069,21 @@ async function showService(pack, rkey, keep) {
     return out;
   }
 
+  function openReading(x) {
+    r = x;
+    closeRows();
+    hold(pack, r.rkey);
+    // Changing the reading isn't a new page, so Back still leaves the service.
+    history.replaceState(null, "", `#c/${r.rkey}`);
+    start();
+    $("live").textContent = r.ref;
+  }
+  function openTab(i) {
+    held.tab = i;
+    closeRows();
+    keepFocus(resources);
+  }
+
   function top() {
     document.title = `${r.ref} · Pericopal`;
     const series = (pack.rec.value.description || "").match(/Series [ABC]\b/)?.[0];
@@ -2021,14 +2106,8 @@ async function showService(pack, rkey, keep) {
       b.setAttribute("aria-label", `${x.label}${x.alt ? ", alternate" : ""}: ${x.ref}${mine ? ", your text" : ""}`);
       b.addEventListener("click", () => {
         if (x === r) return;
-        r = x;
-        closeRows();
-        hold(pack, r.rkey);
-        // Changing the reading isn't a new page, so Back still leaves the service.
-        history.replaceState(null, "", `#c/${r.rkey}`);
-        start();
+        openReading(x);
         [...nav.children].find(y => y.dataset.key === `reading:${r.rkey}`)?.focus({ preventScroll: true });
-        $("live").textContent = r.ref;
       });
       nav.append(b);
     }
@@ -2095,7 +2174,7 @@ async function showService(pack, rkey, keep) {
       b.type = "button";
       b.dataset.key = `tab:${i}`;
       b.setAttribute("aria-pressed", String(held.tab === i));
-      b.addEventListener("click", () => { held.tab = i; closeRows(); keepFocus(resources); });
+      b.addEventListener("click", () => openTab(i));
       tabs.append(b);
     });
     // Adding does the same thing from either tab: it's shared and saved. My resources is for their
@@ -2208,6 +2287,26 @@ async function showService(pack, rkey, keep) {
       loaded = next;
       keepFocus(draw);
     }).catch(e => console.warn(e));
+  };
+  const places = []; // how far down each tab they were when they swiped away from it
+  beside = (low, step) => {
+    if (!live()) return null;
+    if (!low) {
+      const x = readings[readings.indexOf(r) + step];
+      return x && {
+        warm: () => { if (!useSample) loadPassage(x, base).catch(() => {}); },
+        open: () => { if (live()) { places.length = 0; openReading(x); intoView($("ref").parentNode); } }
+      };
+    }
+    const to = held.tab + step;
+    return to < 0 || to > 1 ? null : {
+      open: () => {
+        if (!live()) return;
+        places[held.tab] = scrollY;
+        openTab(to);
+        if (places[to] != null) window.scrollTo(0, places[to]); else intoView($("tabs").parentNode);
+      }
+    };
   };
   $("serviceStatus").hidden = true;
   $("serviceBody").hidden = false;
