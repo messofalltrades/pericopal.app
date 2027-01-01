@@ -1533,7 +1533,7 @@ const KINDS = {
   "mbird.com": [[/^\/podcasts?\//, "Podcast"], [/./, "Article"]],
   // The seminary's feed links its Homiletical Helps as concordiatheology.org/?p=123.
   "concordiatheology.org": [[/^\/$/, "Homiletical Help"], [/./, "Article"]],
-  "pericopal.app": [[/^\/parallels\//, "Cross references"]],
+  "pericopal.app": [[/^\/parallels\//, "Cross references"], [/^\/concord\//, "Citations"]],
   "youtube.com": [[/./, "Video"]], "youtu.be": [[/./, "Video"]]
 };
 // "Mockingbird", "Podcast"
@@ -1633,9 +1633,7 @@ let showHidden = null; // the page whose hidden resources are showing
 // A resource someone hid: its title, which still opens, and a button to bring it back.
 function hiddenRow(it) {
   const c = it.card.content, { title } = rowText(it, !it.mixed && !it.from), li = el("li", "res hid"), a = el("a"), main = el("span", "main");
-  a.href = webUrl(c.url).href;
-  a.target = "_blank";
-  a.rel = "noopener";
+  openRow(a, c.url);
   main.append(el("span", "title", title));
   a.append(main);
   const back = actButton("hide", it, true, "Unhide", title, () => {
@@ -1656,9 +1654,7 @@ function linkRow(it, ctx, canHide) {
   const c = it.card.content, m = c.metadata || {}, key = urlKey(c.url);
   const { title, who: author, desc } = rowText(it, !ctx.sermon && !it.mixed && !it.from);
   const li = el("li", "res"), a = el("a");
-  a.href = webUrl(c.url).href;
-  a.target = "_blank";
-  a.rel = "noopener";
+  openRow(a, c.url);
   const main = el("span", "main"), src = el("span", "src"), [source, kind] = sourceOf(c.url, m.siteName);
   const when = FULL_DATE.test(title) ? "" : dateOf(c.url, m); // one date is enough: Homiletical Helps have their Sunday's in the title
   src.append(el("b", null, source), kind ? ` · ${kind}` : "");
@@ -1728,11 +1724,19 @@ function linkRow(it, ctx, canHide) {
 // Things to read, then things to hear or watch.
 const byKind = (a, b) => kindRank(a) - kindRank(b);
 const kindRank = it => mediaKind(it.card.content.url) !== "av" ? 0 : it.whole ? 1 : 2;
+// The pages Pericopal makes for a reading. They open in this tab, so their Back button comes back here.
+const OURS = ["https://pericopal.app/parallels/", "https://pericopal.app/concord/"];
+const openRow = (a, url) => {
+  a.href = webUrl(url).href;
+  if (OURS.some(x => a.href.startsWith(x))) return;
+  a.target = "_blank";
+  a.rel = "noopener";
+};
 // The links the most people use or recommend come first; the rest keep the usual order. This is
 // worked out once, when a reading opens, so nothing moves while someone is tapping.
 function popularOrder(items, ctx) {
   const n = new Map(items.map(it => [it, [backers(it, ctx), others(ctx.recs, markKey(it)).length]]));
-  const lead = it => webUrl(it.card?.content.url)?.href.startsWith("https://pericopal.app/parallels/") ? 0 : 1; // ours, after First impressions
+  const lead = it => { const k = OURS.findIndex(x => webUrl(it.card?.content.url)?.href.startsWith(x)); return k < 0 ? OURS.length : k; }; // ours, after First impressions
   const sorted = [...items].sort((a, b) => lead(a) - lead(b) || n.get(b)[0] - n.get(a)[0] || n.get(b)[1] - n.get(a)[1] || byKind(a, b));
   return new Map(sorted.map((it, i) => [markKey(it), i]));
 }

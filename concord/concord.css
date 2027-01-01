@@ -1,0 +1,38 @@
+/* On top of guide.css. Colors, fonts and text sizes come from design.css: use only the names listed there. */
+/* The cited verses, each with a dot for every place that cites it */
+#verses { flex: none; display: grid; grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr)); padding: 0 12px; }
+#verses button { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 52px; padding: 11px 0 8px; font-weight: 700; line-height: 1.2; color: var(--blue); border-radius: 8px 8px 0 0; }
+#verses.long button { font-size: var(--small); }
+#verses [aria-pressed="true"] { color: var(--cream); background: var(--dark-blue); }
+#verses [aria-pressed="true"]:focus-visible { outline-color: var(--light-gold); }
+.dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 1.5px; max-width: 32px; }
+.dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--gold); }
+[aria-pressed="true"] .dots i { background: var(--light-gold); }
+
+/* A page for each cited verse, side by side */
+#pages { flex: 1 1 0; min-height: 0; display: flex; overflow: auto hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+#pages::-webkit-scrollbar { display: none; }
+.page { flex: 0 0 100%; display: flex; flex-direction: column; scroll-snap-align: start; scroll-snap-stop: always; }
+.own { flex: none; }
+.own sup { margin-right: 4px; color: var(--light-gold); }
+.own a, .own .wait { font: var(--tiny)/1 var(--font); color: var(--cream); }
+.list { flex: 1 1 0; min-height: 0; padding: 0 20px; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+.cited { padding: 16px 0 6px; font-size: var(--small); line-height: 1.55; }
+.cited + .cited { border-top: 1px solid var(--line); }
+.cited h2 { margin: 0; font-size: var(--small); line-height: 1.55; color: var(--blue); }
+.cited small, .top small { display: block; font-size: var(--tiny); font-weight: 400; color: var(--muted); }
+.cited p { max-width: 64em; margin: 8px 0 0; }
+mark { padding: 1px 3px; color: var(--navy); background: var(--light-gold); border-radius: 3px; white-space: nowrap; }
+.more { min-height: 44px; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
+.credit { margin-top: 14px; padding-inline: 0; }
+
+/* More of the article, on the sheet */
+.scroll { padding: 8px 20px 20px; font-size: var(--small); line-height: 1.55; }
+.scroll p { margin: 0 0 14px; padding: 0 12px; color: var(--muted); }
+.scroll p.here { padding-block: 10px; color: var(--ink); background: var(--bg); border-radius: 6px; }
+.scroll sup { margin-right: 5px; font-size: var(--tiny); }
+.up { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 4px; padding: 0 12px; text-align: left; color: var(--blue); }
+.up svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.site { flex: none; padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.site a { display: flex; align-items: center; justify-content: center; min-height: 48px; font-size: var(--small); color: var(--bg); text-decoration: none; background: var(--blue); border-radius: 6px; }
+@media (max-height: 520px) { .page { overflow-y: auto; } .list { flex: none; overflow: visible; } }

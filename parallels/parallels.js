@@ -1,26 +1,15 @@
 // Parallel passages: the reading's verses on the left, the books they connect to on the right.
 // It opens on the whole map. Tapping or sliding along either side raises a panel with the words.
 // The connections are OpenBible.info's (data.json, built by tools/build_parallels.py). The ESV
-// text comes from the Worker in esv-worker/ and is kept only in memory. AI tools must add ?sample
-// to the address: Crossway's terms bar them from reading the text.
+// text, the header and the small helpers come from guide.js.
 
-const ESV_URL = "https://pericopal-esv.joelwerner10.workers.dev";
-const SAMPLE = new URLSearchParams(location.search).has("sample");
 const LIMIT = 20, SMALLEST = 5; // verses: longer readings open zoomed out, in stretches of this many
 const BOOKS = "Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation".split("|");
 // The ESV's own abbreviations, without the periods. The panel gives the full name.
 const SHORT = "Gen|Ex|Lev|Num|Deut|Josh|Judg|Ruth|1 Sam|2 Sam|1 Kings|2 Kings|1 Chron|2 Chron|Ezra|Neh|Est|Job|Ps|Prov|Eccles|Song|Isa|Jer|Lam|Ezek|Dan|Hos|Joel|Amos|Obad|Jonah|Mic|Nah|Hab|Zeph|Hag|Zech|Mal|Matt|Mark|Luke|John|Acts|Rom|1 Cor|2 Cor|Gal|Eph|Phil|Col|1 Thess|2 Thess|1 Tim|2 Tim|Titus|Philem|Heb|James|1 Pet|2 Pet|1 John|2 John|3 John|Jude|Rev".split("|");
 const OPENBIBLE = "https://www.openbible.info/labs/cross-references/";
 
-const $ = id => document.getElementById(id);
-const el = (tag, cls, ...kids) => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  n.append(...kids.filter(k => k !== null && k !== undefined));
-  return n;
-};
-const link = (href, text) => { const a = el("a", null, text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
-const chapter = id => Math.floor(id / 1000) % 1000, verse = id => id % 1000, bookOf = id => Math.floor(id / 1000000) - 1;
+const bookOf = id => Math.floor(id / 1000000) - 1;
 const oneName = o => o === 18 ? "Psalm" : BOOKS[o];
 const spot = id => [30, 56, 62, 63, 64].includes(bookOf(id)) ? `${verse(id)}` : `${chapter(id)}:${verse(id)}`; // Jude 20, not Jude 1:20
 const refName = (a, z) => `${oneName(bookOf(a))} ${spot(a)}` +
@@ -34,13 +23,6 @@ const state = { zoom: null, verse: null, book: null };
 
 const label = i => many ? `${chapter(data.v[i])}:${verse(data.v[i])}` : `${verse(data.v[i])}`;
 const range = (i, j) => i === j ? label(i) : chapter(data.v[i]) === chapter(data.v[j]) ? `${label(i)}–${verse(data.v[j])}` : `${label(i)}–${label(j)}`;
-
-async function get(query) {
-  const r = await fetch(`${ESV_URL}/p/${location.pathname.split("/")[2]}${query}`, { signal: AbortSignal.timeout(20000) });
-  const body = await r.json();
-  if (!r.ok) throw new Error(body.error || "The text can't be loaded right now.");
-  return body;
-}
 
 // Cut at each chapter and section heading, join short pieces to a neighbor, and split long ones
 // at the paragraph break nearest the middle.
@@ -71,19 +53,6 @@ function cut(marks) {
   }
   return out;
 }
-
-const NS = "http://www.w3.org/2000/svg";
-const shape = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
-
-const CLOSE = "M6 6l12 12M18 6L6 18";
-const icon = d => { const n = shape("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }); n.append(shape("path", { d })); return n; };
-const act = (cls, name, face, run) => {
-  const b = el("button", cls, face);
-  b.type = "button";
-  if (name) b.setAttribute("aria-label", name);
-  b.addEventListener("click", run);
-  return b;
-};
 
 // The map's parts stay put, and only what's in them is redrawn, so a finger sliding along a side
 // never loses its place.
@@ -298,8 +267,10 @@ function draw() {
 
   const inside = zoomable && !out;
   $("head").textContent = inside ? `${oneName(bookOf(data.v[first]))} ${many ? range(first, last) : `${chapter(data.v[first])}:${range(first, last)}`}` : data.ref;
-  if (inside) { if (!$("sub").querySelector("button")) $("sub").replaceChildren(act(null, null, `Back to ${data.ref}`, () => zoom(null))); }
-  else $("sub").textContent = failed ? "The reading's text didn't load" : `Parallel passages in ${ids.length} book${ids.length === 1 ? "" : "s"}`;
+  setSub(failed && !inside ? "The reading's text didn't load" : `Parallel passages in ${ids.length} book${ids.length === 1 ? "" : "s"}`);
+  // Zoomed in, Back goes to the whole reading first, and says so.
+  stepBack = inside ? () => zoom(null) : null;
+  $("backTo").textContent = inside ? data.ref : "Back";
   const hint = out ? "Tap some verses or a book." : "Tap a verse or a book.";
   if (!$("foot").textContent.startsWith(hint))
     $("foot").replaceChildren(el("p", null, hint, el("small", null, "Cross references from ", link(OPENBIBLE, "OpenBible.info"))));
@@ -321,13 +292,6 @@ function fill(found) {
   panel.foot.replaceChildren(found.length ? act("read", null, `Read ${said(distinct(found))}`, () => open(found)) : el("p", null, "No passages for this verse"));
 }
 
-// Crossway's text with its "[41]" verse numbers, or without them for a single verse.
-function words(node, raw, numbers) {
-  raw.split(/\[(\d+(?::\d+)?)\]\s*/).forEach((x, i) => {
-    if (i % 2) { if (numbers) node.append(el("sup", null, `${x}\u00a0`)); } else if (x) node.append(x);
-  });
-  return node;
-}
 const sample = (a, z) => ({ passages: [{ a, z, text: "This is sample text standing in for the ESV, about the length of one verse." }], omitted: [] });
 
 async function open(found) {
@@ -340,7 +304,7 @@ async function open(found) {
   try {
     const stretch = data.v.length > LIMIT && state.zoom !== null ? stretches[state.zoom] : [0, data.v.length - 1];
     const got = SAMPLE ? { passages: found.map(l => sample(l.a, l.z).passages[0]), omitted: [] }
-      : await get(at !== null ? `?v=${at}` : `?b=${book}&from=${stretch[0]}&to=${stretch[1]}`);
+      : await esv(at !== null ? `?v=${at}` : `?b=${book}&from=${stretch[0]}&to=${stretch[1]}`);
     const texts = new Map(got.passages.map(p => [`${p.a}-${p.z}`, p.text]));
     body.replaceChildren();
     const most = Math.max(...found.map(l => found.filter(x => x.i === l.i).length)), step = Math.min(5, 40 / most), inset = 52 + (most - 1) * step;
@@ -376,6 +340,99 @@ async function open(found) {
   }
 }
 
+// The map as a picture to keep or send: the threads as they're showing, whatever is picked still
+// standing out, with the reading above and the credit below. It's painted from the map itself, so
+// the two can't differ. There's no Bible text in it.
+function picture() {
+  const keep = up, app = $("app"), map = $("map");
+  lift(0); // the whole map, as if the panel were down; put back before anything is seen
+  draw();
+  try {
+    const W = map.clientWidth, H = map.clientHeight, narrow = W < 460, above = 84, below = narrow ? 68 : 52, tall = above + H + below;
+    const scale = Math.min(1800 / W, Math.sqrt(12e6 / (W * tall))), canvas = el("canvas");
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(tall * scale);
+    const c = canvas.getContext("2d"), css = n => getComputedStyle(n), page = css(document.body);
+    const say = (text, x, y, size, color, bold, right) => {
+      c.font = `${bold ? 700 : 400} ${size}px ${page.fontFamily}`;
+      c.fillStyle = color;
+      c.textAlign = right ? "right" : "left";
+      c.fillText(text, x, y);
+    };
+    c.scale(scale, scale);
+    c.fillStyle = page.backgroundColor;
+    c.fillRect(0, 0, W, tall);
+
+    c.save(); // the logo, from the header
+    c.translate(20, 20);
+    c.scale(.44, .44);
+    for (const n of document.querySelectorAll(".mark svg > *")) {
+      const at = k => n.getAttribute(k), shape = new Path2D(at("d") || `M${at("points")}Z`);
+      if (at("fill") !== "none") { c.fillStyle = at("fill"); c.fill(shape); }
+      c.strokeStyle = at("stroke");
+      c.lineWidth = at("stroke-width");
+      c.stroke(shape);
+    }
+    c.restore();
+    const muted = css($("sub")).color;
+    say($("head").textContent, 76, 40, 20, page.color, true);
+    say(state.verse !== null ? `Parallel passages · verse ${label(state.verse)}` : state.book !== null ? `Parallel passages in ${BOOKS[state.book]}` : subtitle, 76, 59, 12, muted);
+
+    c.translate(0, above);
+    for (const n of board.svg.children) {
+      const look = css(n);
+      if (n.tagName === "path") {
+        c.globalAlpha = Number(look.strokeOpacity);
+        c.strokeStyle = look.stroke;
+        c.lineWidth = parseFloat(look.strokeWidth);
+        c.stroke(new Path2D(n.getAttribute("d")));
+      } else {
+        const at = k => Number(n.getAttribute(k));
+        c.globalAlpha = Number(look.opacity);
+        c.fillStyle = look.fill;
+        c.beginPath();
+        c.roundRect(at("x"), at("y"), at("width"), at("height"), at("rx"));
+        c.fill();
+      }
+    }
+    const zero = map.getBoundingClientRect();
+    for (const n of map.querySelectorAll(".side button > *")) {
+      const look = css(n), box = n.getBoundingClientRect(), size = parseFloat(look.fontSize);
+      c.globalAlpha = Number(css(n.parentNode).opacity);
+      if (look.backgroundColor !== "rgba(0, 0, 0, 0)") {
+        c.fillStyle = look.backgroundColor;
+        c.beginPath();
+        c.roundRect(box.left - zero.left, box.top - zero.top, box.width, box.height, 3);
+        c.fill();
+      }
+      say(n.textContent, box.left - zero.left + parseFloat(look.paddingLeft), box.top - zero.top + box.height / 2 + size * .34, size, look.color, Number(look.fontWeight) > 500);
+    }
+    c.globalAlpha = 1;
+    say("Cross references: OpenBible.info (CC BY)", 20, H + 30, 12, muted);
+    if (narrow) say("pericopal.app", 20, H + 48, 12, muted); else say("pericopal.app", W - 20, H + 30, 12, muted, false, true);
+    return new Promise((done, fail) => canvas.toBlob(b => b ? done(b) : fail(new Error("No picture was made")), "image/png"));
+  } finally {
+    lift(keep);
+    draw();
+  }
+}
+// A phone opens its share menu, which can save to Photos. A computer downloads the file.
+async function savePicture() {
+  try {
+    const file = new File([await picture()], `parallel-passages-${location.pathname.split("/")[2]}.png`, { type: "image/png" });
+    if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e.name === "AbortError") return; console.warn(e); }
+    }
+    const a = el("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    tell("Image saved");
+  } catch (e) { console.warn(e); tell("The image couldn't be made"); }
+}
+
 async function start() {
   const r = await fetch("data.json");
   data = await r.json();
@@ -383,7 +440,7 @@ async function start() {
   many = new Set(data.v.map(chapter)).size > 1;
   let marks = [];
   try {
-    const got = SAMPLE ? { verses: data.v.map((_, i) => ({ text: "This is sample text standing in for a verse of the reading.", section: i % 9 === 0, paragraph: i % 4 === 0 })) } : await get("");
+    const got = SAMPLE ? { verses: data.v.map((_, i) => ({ text: "This is sample text standing in for a verse of the reading.", section: i % 9 === 0, paragraph: i % 4 === 0 })) } : await esv();
     marks = got.verses;
     text = got.verses.map(v => v.text);
   } catch (e) {
@@ -397,17 +454,11 @@ async function start() {
   addEventListener("keydown", e => { if (e.key === "Escape" && goal && !$("sheet").open) choose(null, null); });
   gesture("verse");
   gesture("book");
+  $("image").addEventListener("click", savePicture);
+  $("image").hidden = false;
   draw();
   new ResizeObserver(() => { if (seen !== `${$("map").clientWidth} ${$("map").clientHeight}`) draw(); }).observe($("map"));
 }
 
-$("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").close(); });
 $("sheet").addEventListener("close", () => choose(null, null, true)); // from the passages, straight back to the clean map
-$("share").addEventListener("click", async () => {
-  const url = location.origin + location.pathname;
-  try {
-    if (navigator.share) await navigator.share({ title: document.title, url });
-    else { await navigator.clipboard.writeText(url); $("sub").textContent = "Link copied"; setTimeout(draw, 2000); }
-  } catch (e) { console.warn(e); }
-});
 start().catch(e => { console.warn(e); $("map").replaceChildren(el("p", "status", "This page can't be loaded right now.")); });

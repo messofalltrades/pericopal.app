@@ -14,3 +14,6 @@ A small Cloudflare Worker. It holds Crossway's API key and returns the ESV text 
 for the passages linked to one verse or book. Only passages listed in that page's `data.json`
 are served, within 500 verses and half of any book. AI tools testing a page must add `?sample`.
 The pages are built by `tools/build_parallels.py`; `parallels/index.json` maps each reading to its page.
+
+The Book of Concord pages (`/concord/<slug>/`, built by `tools/build_concord.py`) ask for the same
+reading at `/p/<slug>`, so every reading with one also needs its parallel-passages page.
