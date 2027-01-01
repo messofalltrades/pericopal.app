@@ -268,9 +268,9 @@ function draw() {
   const inside = zoomable && !out;
   $("head").textContent = inside ? `${oneName(bookOf(data.v[first]))} ${many ? range(first, last) : `${chapter(data.v[first])}:${range(first, last)}`}` : data.ref;
   setSub(failed && !inside ? "The reading's text didn't load" : `Parallel passages in ${ids.length} book${ids.length === 1 ? "" : "s"}`);
-  // Zoomed in, Back goes to the whole reading first, and says so.
+  // Zoomed in, Back goes to the whole reading first.
   stepBack = inside ? () => zoom(null) : null;
-  $("backTo").textContent = inside ? data.ref : "Back";
+  $("back").setAttribute("aria-label", inside ? `Back to ${data.ref}` : "Back");
   const hint = out ? "Tap some verses or a book." : "Tap a verse or a book.";
   if (!$("foot").textContent.startsWith(hint))
     $("foot").replaceChildren(el("p", null, hint, el("small", null, "Cross references from ", link(OPENBIBLE, "OpenBible.info"))));

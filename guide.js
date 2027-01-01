@@ -48,6 +48,16 @@ function tell(text) {
   telling = setTimeout(() => { telling = 0; $("sub").textContent = subtitle; }, 2000);
 }
 
+// The reading's name stays on one line if it can, in smaller type if it must.
+const head = $("head");
+function fit() {
+  head.classList.remove("long");
+  head.classList.toggle("long", head.clientHeight > parseFloat(getComputedStyle(head).lineHeight) * 1.5);
+}
+new ResizeObserver(fit).observe(head.parentNode);
+document.fonts.ready.then(fit);
+fit();
+
 // Back: to the reading's resources, if that's where they came from. Someone who opened a shared
 // link has no page to go back to, so for them it's the home page. A page can step back itself first.
 let stepBack = null;
