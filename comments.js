@@ -1,7 +1,7 @@
 // Comments people have left on a Leaflet post, read here on the post's row: a count under the three
 // dots, and the thread it opens. The comments are public records in each person's own account
 // (pub.leaflet.comment). The public index finds them, so nothing here needs a sign-in, and
-// Pericopal keeps no copies.
+// Pericopal keeps no copies. A post with no comments yet has "Comment on Leaflet" behind the dots.
 //
 // Only Leaflet has comments like these so far. For another service, teach postOf() how to find the
 // post behind an address, and commentsOn() where its comments are.
@@ -15,6 +15,7 @@ export function comments(site) {
   const { el, link, icon, urlKey, webUrl, getJson, getRecord, listRecords, identity, backlinks } = site;
   const threads = new Map(); // a post's address -> its thread
   let openKey = null; // the post whose thread is open
+  let asked = null; // the post they went to Leaflet to comment on first
 
   const hostOf = url => (webUrl(url)?.hostname || "").toLowerCase();
   const isPost = url => /(^|\.)leaflet\.pub$/.test(hostOf(url));
@@ -48,16 +49,16 @@ export function comments(site) {
 
   // ---- its comments ----
   // Left out: anything on Joel's hide list, what the post's author hid on Leaflet, and every comment
-  // if the author has turned them off.
+  // if the author has turned them off. Null means they're off, or can't be checked.
   async function commentsOn(post) {
     const { site: home, preferences } = post.value, [, , did, , rkey] = post.uri.split("/");
     const shown = preferences?.showComments ?? (/^at:/.test(home) ? (await quiet(getRecord(home)))?.value?.preferences?.showComments : null);
-    if (shown === false) return [];
+    if (shown === false) return null;
     // Comments from before Leaflet changed formats point at the post's old address.
     const uris = [...new Set((await Promise.all([DOC, OLD_DOC].map(type => backlinks(`at://${did}/${type}/${rkey}`, COMMENT, ".subject")))).flat())];
     if (!uris.length) return [];
     const [hidden, theirs] = await Promise.all([site.hidden, quiet(getRecord(`at://${did}/${HIDES}/${rkey}`))]);
-    if (!hidden) return []; // the hide list didn't load, so nothing shows unchecked
+    if (!hidden) return null; // the hide list didn't load, so nothing shows unchecked
     const off = new Set([].concat(theirs?.value?.hidden || []));
     return uris.filter(u => !off.has(u) && !hidden.comments.has(u) && !hidden.accounts.has(u.split("/")[2]));
   }
@@ -65,7 +66,7 @@ export function comments(site) {
   function threadOf(url) {
     const key = urlKey(url);
     if (!threads.has(key)) {
-      const t = { key, url, post: null, uris: null, said: null, at: 0, ready: null };
+      const t = { key, url, post: null, uris: null, takes: false, said: null, at: 0, ready: null };
       threads.set(key, t);
       look(t);
     }
@@ -75,7 +76,8 @@ export function comments(site) {
   function look(t) {
     return t.ready = (async () => {
       t.post ||= await postOf(t.url);
-      const uris = t.post ? await commentsOn(t.post) : [];
+      const found = t.post ? await commentsOn(t.post) : null, uris = found || [];
+      t.takes = !!found;
       if (t.said && uris.join() !== t.uris.join()) t.said = null;
       t.uris = uris;
       t.at = Date.now();
@@ -97,6 +99,7 @@ export function comments(site) {
   // count is in gets it when it comes.
   function onRow(li, side, url, title) {
     if (!url || !isPost(url)) return;
+    li.dataset.talk = urlKey(url);
     const t = threadOf(url), draw = () => { if (li.isConnected) place(t, li, side, title); };
     if (t.uris) place(t, li, side, title); else t.ready.then(draw);
   }
@@ -106,6 +109,8 @@ export function comments(site) {
     li.querySelector(":scope > .thread")?.remove();
     const n = total(t);
     if (!n) return;
+    const first = li.querySelector(":scope > .acts > .first"), onIt = first && first === document.activeElement;
+    first?.remove(); // the count takes its place
     const open = openKey === t.key, b = site.button("count", null, () => {
       openKey = open ? null : t.key;
       place(t, li, side, title);
@@ -118,7 +123,7 @@ export function comments(site) {
     b.setAttribute("aria-label", `${site.plural(n, "comment")}: ${title}`);
     b.setAttribute("aria-expanded", String(open));
     side.append(b);
-    if (focused) b.focus({ preventScroll: true });
+    if (focused || onIt) b.focus({ preventScroll: true });
     if (!open) return;
     const box = el("div", "thread");
     li.append(box);
@@ -135,8 +140,34 @@ export function comments(site) {
     await look(t);
     if (li.isConnected && before.join() !== t.uris.join()) place(t, li, side, title);
   }
+  // The way in for a post nobody has commented on: a button behind its three dots, after Share.
+  function firstOn(share, url, title) {
+    if (!url || !isPost(url)) return;
+    const t = threadOf(url), draw = () => {
+      if (!t.takes || total(t)) return;
+      const a = link("Comment on Leaflet", leafletAt(t), true);
+      a.className = "btn first";
+      a.setAttribute("aria-label", `Comment on Leaflet: ${title}`);
+      a.addEventListener("click", () => { asked = t; });
+      share.after(a);
+    };
+    if (t.uris) draw(); else t.ready.then(() => { if (share.isConnected) draw(); });
+  }
+  // Back from Leaflet: the index can be a few seconds behind, so it's asked up to four times.
+  async function firstIn() {
+    const t = asked;
+    for (let i = 0; i < 4 && asked === t && !document.hidden; i++) {
+      if (i) await new Promise(r => setTimeout(r, 3000));
+      await look(t);
+      if (!total(t)) continue;
+      if (asked === t) asked = null;
+      for (const li of document.querySelectorAll("[data-talk]")) if (li.dataset.talk === t.key)
+        place(t, li, li.querySelector(":scope > .side"), li.querySelector(".title").textContent);
+    }
+  }
   // Someone who went to Leaflet to reply sees it here when they come back.
   document.addEventListener("visibilitychange", async () => {
+    if (!document.hidden && asked) firstIn();
     const t = openKey && threads.get(openKey);
     if (document.hidden || !t?.uris) return;
     const before = t.uris;
@@ -195,14 +226,19 @@ export function comments(site) {
     return p;
   }
   function onLeaflet(t) {
-    const u = new URL(t.url), p = el("p", "join");
-    u.searchParams.set("interactionDrawer", "comments"); // Leaflet opens its own comments with this
-    p.append(link("Comment or reply on Leaflet", u.href, true));
+    const p = el("p", "join");
+    p.append(link("Comment or reply on Leaflet", leafletAt(t), true));
     return p;
+  }
+  function leafletAt(t) {
+    const u = new URL(t.url);
+    u.searchParams.set("interactionDrawer", "comments"); // Leaflet opens its own comments with this
+    return u.href;
   }
 
   return {
     onRow,
+    firstOn,
     // Finds the counts for a whole list before it's drawn, so the rows don't shift.
     load: urls => Promise.all(urls.filter(isPost).map(u => threadOf(u).ready)),
     close: () => { openKey = null; }

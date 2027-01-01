@@ -350,6 +350,7 @@ export function impressions(site) {
       b.setAttribute("aria-label", `${word}: ${title}`);
       if (!site.sharesByMenu()) b.title = word;
       acts.append(b);
+      site.talk.firstOn(b, x.url, title);
     }
     if (canShare) {
       const on = isShared(reading, x.url), key = site.shareKey(x.url), busy = site.isBusy(key);

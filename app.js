@@ -2,8 +2,8 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=25";
-import { comments } from "./comments.js?v=1";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=26";
+import { comments } from "./comments.js?v=2";
 
 const HANDLE = "pericopal.app";
 const DID = "did:plc:try6z4oskna2c5b6t3prmayd";
@@ -1713,6 +1713,7 @@ function linkRow(it, ctx, canHide) {
     const share = actButton("share", it, false, sharesByMenu() ? "Share" : "Copy link", title, () => shareLink(share, a.href, title), ICONS.share);
     if (!sharesByMenu()) share.title = "Copy link";
     row.append(share);
+    talk.firstOn(share, a.href, title);
     const to = canRecommend && ctx.credit();
     if (to?.logos) {
       const did = myRecs(c.url, to.logos).length > 0;
