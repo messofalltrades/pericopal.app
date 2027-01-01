@@ -289,23 +289,53 @@ function fill(found) {
   else panel.body.replaceChildren(...[...new Set(found.map(l => l.i))].sort((a, b) => a - b)
     .map(i => el("p", "line", el("b", null, label(i)), words(el("span"), text[i] || "", false))));
   panel.body.scrollTop = 0;
+  clearTimeout(settling);
+  const ask = asking();
+  if (found.length && !SAMPLE && !refused) settling = setTimeout(() => load(found, ask).catch(e => { console.warn(e); refused = true; }), SETTLE);
   panel.foot.replaceChildren(found.length ? act("read", null, `Read ${said(distinct(found))}`, () => open(found)) : el("p", null, "No passages for this verse"));
 }
 
-const sample = (a, z) => ({ passages: [{ a, z, text: "This is sample text standing in for the ESV, about the length of one verse." }], omitted: [] });
+// The linked passages. The whole page's are loaded together once a finger rests on a verse or a book, so
+// nobody waits for the next ones. Crossway limits how much a page can hold, so on a few long or much-linked
+// readings they come in turns: what's picked and the verses nearest it, in place of the last ones.
+// When nobody has asked Crossway for a page in a while it can take 10 or 20 seconds. So if someone wants
+// to read before it's here, just the ones they picked are asked for too, and whichever comes first is shown.
+const SETTLE = 250, HURRY = 1500, PATIENCE = 60000; // milliseconds
+let loaded = new Map(), loadedFor = null, loading = null, began = 0, wish = 0, settling = 0, refused = false;
+const nameOf = l => `${l.a}-${l.z}`, byName = got => new Map(got.passages.map(p => [nameOf(p), p.text]));
+const ready = (found, ask) => ask === loadedFor || found.every(l => loaded.has(nameOf(l)));
+
+function asking() {
+  if (state.verse !== null) return `?v=${state.verse}`;
+  const [a, z] = data.v.length > LIMIT && state.zoom !== null ? stretches[state.zoom] : [0, data.v.length - 1];
+  return `?b=${state.book}&from=${a}&to=${z}`;
+}
+async function load(found, ask) {
+  const mine = ++wish;
+  while (loading && !ready(found, ask)) await loading.catch(() => {});
+  if (ready(found, ask) || mine !== wish) return; // or something else has been picked since
+  began = performance.now();
+  loading = esv(ask, PATIENCE).then(got => { loaded = byName(got); loadedFor = ask; refused = false; }).finally(() => { loading = null; });
+  await loading;
+}
+async function passages(found, ask) {
+  if (ready(found, ask)) return loaded;
+  const whole = load(found, ask).then(() => { if (ready(found, ask)) return loaded; throw new Error("The text can't be loaded right now."); });
+  const some = new Promise(go => setTimeout(go, began + HURRY - performance.now()))
+    .then(() => ready(found, ask) ? loaded : esv(`${ask}&only`).then(byName));
+  try { return await Promise.any([whole, some]); } catch (e) { throw e.errors?.[0] || e; }
+}
 
 async function open(found) {
-  const sheet = $("sheet"), book = state.book, at = state.verse;
+  clearTimeout(settling);
+  const sheet = $("sheet"), book = state.book, at = state.verse, ask = asking();
   const title = at !== null ? refName(data.v[at], data.v[at]) : BOOKS[book];
   const close = act("icon", "Close", icon(CLOSE), () => sheet.close());
   const body = el("div", "scroll", el("p", "status", "Loading…"));
   sheet.replaceChildren(el("div", "top", el("h2", null, title, el("span", null, said(distinct(found)))), close), body);
   sheet.showModal();
   try {
-    const stretch = data.v.length > LIMIT && state.zoom !== null ? stretches[state.zoom] : [0, data.v.length - 1];
-    const got = SAMPLE ? { passages: found.map(l => sample(l.a, l.z).passages[0]), omitted: [] }
-      : await esv(at !== null ? `?v=${at}` : `?b=${book}&from=${stretch[0]}&to=${stretch[1]}`);
-    const texts = new Map(got.passages.map(p => [`${p.a}-${p.z}`, p.text]));
+    const texts = SAMPLE ? new Map(found.map(l => [nameOf(l), "This is sample text standing in for the ESV, about the length of one verse."])) : await passages(found, ask);
     body.replaceChildren();
     const most = Math.max(...found.map(l => found.filter(x => x.i === l.i).length)), step = Math.min(5, 40 / most), inset = 52 + (most - 1) * step;
     for (const i of [...new Set(found.map(l => l.i))].sort((a, b) => a - b)) {
@@ -316,7 +346,7 @@ async function open(found) {
       // right, so none of them cross.
       const lane = k => inset - 32 - k * step;
       const group = el("div", "group", ...items.map((l, k) => {
-        const name = refName(l.a, l.z), raw = texts.get(`${l.a}-${l.z}`);
+        const name = refName(l.a, l.z), raw = texts.get(nameOf(l));
         const quote = raw === undefined ? el("p", "kept", "Not shown here, to stay within Crossway's limits. Tap the reference to read it.") : words(el("p"), raw, l.a !== l.z);
         const art = el("article", "item", el("h4", null, link(`https://www.esv.org/${encodeURIComponent(name.replace("–", "-"))}/`, name)), quote);
         const rest = items.slice(k + 1);

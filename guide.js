@@ -25,8 +25,8 @@ const act = (cls, name, face, run) => {
 const chapter = id => Math.floor(id / 1000) % 1000, verse = id => id % 1000;
 
 // The reading, verse by verse, from the Worker. ?v= or ?b= asks for its parallel passages.
-async function esv(query = "") {
-  const r = await fetch(`${ESV_URL}/p/${location.pathname.split("/")[2]}${query}`, { signal: AbortSignal.timeout(20000) });
+async function esv(query = "", wait = 20000) {
+  const r = await fetch(`${ESV_URL}/p/${location.pathname.split("/")[2]}${query}`, { signal: AbortSignal.timeout(wait) });
   const body = await r.json();
   if (!r.ok) throw new Error(body.error || "The text can't be loaded right now.");
   return body;

@@ -1,14 +1,17 @@
 // Asking Crossway for the ESV, and reading what comes back. Crossway's terms: https://api.esv.org/
 
+// Crossway refuses an address of 4,300 characters (tried Jan 1, 2027; 3,965 was fine), and asking for a
+// whole page of linked passages comes close. So ":" and ";" aren't spelled out as %3A and %3B.
 export function askCrossway(q, key, more = {}) {
   const params = new URLSearchParams({
-    q, "include-passage-references": "false", "include-headings": "false", "include-footnotes": "false",
+    "include-passage-references": "false", "include-headings": "false", "include-footnotes": "false",
     "include-verse-numbers": "true", "include-first-verse-numbers": "true",
     "include-short-copyright": "false", // the page shows (ESV), the link and the notice itself
     "indent-paragraphs": "0", "indent-poetry": "true", "indent-poetry-lines": "4",
     "indent-declares": "8", "indent-psalm-doxology": "4", "line-length": "0", ...more
   });
-  return fetch(`https://api.esv.org/v3/passage/text/?${params}`, { headers: { Authorization: `Token ${key}` } });
+  const plain = encodeURIComponent(q).replace(/%3A/g, ":").replace(/%3B/g, ";").replace(/%2C/g, ",").replace(/%20/g, "+");
+  return fetch(`https://api.esv.org/v3/passage/text/?${params}&q=${plain}`, { headers: { Authorization: `Token ${key}` } });
 }
 
 // Crossway's answer as the page wants it: { status, body }. With a text comes how many of its verses
@@ -27,10 +30,27 @@ export function versesByBook({ passages, passage_meta, parsed }) {
   for (const [i, text] of passages.entries()) {
     const id = passage_meta?.[i]?.chapter_start?.[0] ?? parsed?.[i]?.[0], n = (text.match(/\[\d+(?::\d+)?\]/g) || []).length;
     if (!id || !n) return null;
-    const book = Math.floor(id / 1000000) - 1;
+    const book = bookOf(id);
     books[book] = (books[book] || 0) + n;
   }
   return books;
+}
+
+// Many passages at once, for a parallel-passages page. Each is [first verse, last verse], and one can
+// sit inside another, so every answer is matched to its own two ends.
+export async function askPassages(asked, key) {
+  const r = await askCrossway(asked.map(([a, z]) => refOf(a, z)).join(";"), key);
+  if (!r.ok) return readAnswer(r);
+  const { passages = [], parsed = [] } = await r.json();
+  const at = new Map(parsed.map(([a, z], i) => [`${a}-${z}`, i])), inStep = passages.length === asked.length;
+  return { status: 200, body: { passages: asked.map(([a, z], i) => ({ a, z, text: (passages[at.get(`${a}-${z}`) ?? (inStep ? i : -1)] || "").trim() })) } };
+}
+// The ESV's own abbreviations, without the periods. Crossway reads them, and they keep the address short.
+const BOOKS = "Gen|Ex|Lev|Num|Deut|Josh|Judg|Ruth|1 Sam|2 Sam|1 Kings|2 Kings|1 Chron|2 Chron|Ezra|Neh|Est|Job|Ps|Prov|Eccles|Song|Isa|Jer|Lam|Ezek|Dan|Hos|Joel|Amos|Obad|Jonah|Mic|Nah|Hab|Zeph|Hag|Zech|Mal|Matt|Mark|Luke|John|Acts|Rom|1 Cor|2 Cor|Gal|Eph|Phil|Col|1 Thess|2 Thess|1 Tim|2 Tim|Titus|Philem|Heb|James|1 Pet|2 Pet|1 John|2 John|3 John|Jude|Rev".split("|");
+export const bookOf = id => Math.floor(id / 1000000) - 1;
+export function refOf(a, z) {
+  const c = id => Math.floor(id / 1000) % 1000, v = id => id % 1000;
+  return `${BOOKS[bookOf(a)]} ${c(a)}:${v(a)}` + (a === z ? "" : c(a) === c(z) ? `-${v(z)}` : `-${c(z)}:${v(z)}`);
 }
 
 // Lectionary references say more than Crossway's search understands. Optional verses are

@@ -14,8 +14,9 @@ A small Cloudflare Worker. It holds Crossway's API key and returns the ESV text 
 
 - **Upcoming:** the readings from today through the coming Sunday and the two weeks after it, soonest first, up to 300 verses. The first visit each day loads them.
 - **Recent:** whatever else people open. When room runs out, the text unopened the longest goes first.
+- **One page:** the linked passages of the parallel-passages page opened last, if they fit without moving anything opened in the past day. They're the first to go, and never last past the next day.
 
-A text more than a day old is still sent while a fresh copy is fetched, and is thrown out after a week without one. If the shelf fails, the Worker asks Crossway directly, as it did before. The limits are the constants at the top of the file. The shelf is a Cloudflare Durable Object, set up in `wrangler.jsonc`. It records when a text was last opened, not by whom. Typed texts and the pages below aren't kept.
+A text more than a day old is still sent while a fresh copy is fetched, and is thrown out after a week without one. If the shelf fails, the Worker asks Crossway directly, as it did before. The limits are the constants at the top of the file. The shelf is a Cloudflare Durable Object, set up in `wrangler.jsonc`. It records when a text was last opened, not by whom. Typed texts aren't kept.
 
 To empty it, add a second migration to `wrangler.jsonc` that deletes the class. Going back to a version without the shelf needs that too.
 
@@ -36,7 +37,18 @@ The Worker's own address shows how many services are ready, when it last heard a
 for the passages linked to one verse or book. Only passages listed in that page's `data.json`
 are served, within 500 verses and half of any book. AI tools testing a page must add `?sample`.
 The reading itself comes from the shelf when it's there, and then it isn't counted against the limit
-for one person. `/check/<slug>` says whether it's there, without showing any Bible text.
+for one person.
+
+The first verse or book someone picks loads the whole page's passages in one request, so later taps
+are instant. That fits Crossway's limits on 277 of the 312 pages. On the others it loads what was picked
+and the verses nearest it, and asks again for the rest. People asking for the same page at once share
+one request. When nobody has asked Crossway for a page in a while, it takes 7 to 18 seconds (half a second to
+one and a half after that), so if someone presses Read before it's here, the page also asks for just those passages (`&only`),
+which takes one or two. Crossway refuses addresses somewhere between 4,000 and 4,300 characters, so the
+questions use the ESV's abbreviations and stop at 3,700.
+
+`/check/<slug>` says whether the reading is on the shelf, and `/check/<slug>?v=3` how that verse's
+passages come, with counts and the time it took. Neither shows any Bible text.
 The pages are built by `tools/build_parallels.py`; `parallels/index.json` maps each reading to its page.
 
 The Book of Concord pages (`/concord/<slug>/`, built by `tools/build_concord.py`) ask for the same

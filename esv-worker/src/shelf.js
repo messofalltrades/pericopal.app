@@ -7,6 +7,8 @@
 //              first, up to 300 verses. They're loaded before anyone asks, and never make way.
 //   recent     whatever else people open, in the room that's left. When it runs out, the text that has
 //              gone unopened the longest goes first.
+//   one page   the passages linked to a reading, for the parallel-passages page opened last, if they fit
+//              without moving anything opened in the past day. First to go, and gone by the next day.
 // 300 covers a normal three weeks twice over. Holy Week alone runs to 981 verses, so there the limit
 // keeps room for what people really open.
 //
@@ -15,10 +17,11 @@
 // kept anywhere. It knows when a text was last opened, but not by whom.
 
 import { DurableObject } from "cloudflare:workers";
-import { askCrossway, readAnswer, toQuery } from "./crossway.js";
+import { askCrossway, askPassages, bookOf, readAnswer, toQuery } from "./crossway.js";
 
 export const MOST = 500, UPCOMING = 300, WEEKS = 2;
 const HOUR = 36e5, DAY = 864e5, WEEK = 7 * DAY, RETRY = 6e5;
+const PAGE = " page "; // starts a page's row. No text's question starts with a space (toQuery), so they can't be mixed up
 const ASKS = 35; // texts loaded ahead in one go: the free plan allows 50 requests, and some list the readings
 // Half the verses in each book, Genesis to Revelation. From tools/verse_counts.json.
 const HALF = [766, 606, 429, 644, 479, 329, 309, 42, 405, 347, 408, 359, 471, 411, 140, 203, 83, 535, 1230, 457, 111, 58, 646, 682, 77, 636, 178, 98, 36, 73, 10, 24, 52, 23, 28, 26, 19, 105, 27, 535, 339, 575, 439, 503, 216, 218, 128, 74, 77, 52, 47, 44, 23, 56, 41, 23, 12, 151, 54, 52, 30, 52, 6, 7, 12, 202];
@@ -61,6 +64,7 @@ export class Shelf extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS texts (q TEXT PRIMARY KEY, body TEXT NOT NULL, books TEXT NOT NULL, got INTEGER NOT NULL, used INTEGER NOT NULL, upcoming TEXT)");
     this.asking = new Map(); // requests on their way, so ten people opening one text at once make one
+    this.coming = new Set(); // linked passages on their way, for the same reason
     this.tried = 0;
   }
   all() {
@@ -89,9 +93,40 @@ export class Shelf extends DurableObject {
     if (ids) this.ctx.storage.kv.put(`sections ${slug}`, ids);
     return ids || this.ctx.storage.kv.get(`sections ${slug}`) || null;
   }
+  // The passages linked to a reading (linkedTo in index.js says which): { status, body }. Without `ask`,
+  // it's null unless the ones needed are here or on their way for someone else. `only` is a small
+  // request for what someone is waiting to read, made while the whole page is still coming.
+  async linked(slug, need, only, ask) {
+    const covers = names => need.every(name => names.has(name)), nameOf = p => `${p.a}-${p.z}`;
+    for (const x of this.coming) if (x.slug === slug && x.only === only && covers(x.names)) return x.answer;
+    const x = this.sql.exec("SELECT body, got FROM texts WHERE q = ?", PAGE + slug).toArray()[0];
+    const body = x && Date.now() - x.got < DAY ? JSON.parse(x.body) : null;
+    if (body && covers(new Set(body.passages.map(nameOf)))) return { status: 200, body };
+    if (!ask) return null;
+    const mine = { slug, only, names: new Set(ask.map(([a, z]) => `${a}-${z}`)) };
+    mine.answer = askPassages(ask, this.env.ESV_API_KEY).then(out => {
+      if (out.status === 200 && !only) this.keepPage(slug, out.body, ask);
+      return out;
+    }).finally(() => this.coming.delete(mine));
+    this.coming.add(mine);
+    this.ctx.waitUntil(mine.answer.catch(() => {})); // it's kept even if the person who asked has left
+    return mine.answer;
+  }
+  keepPage(slug, body, ask) {
+    const books = {}, now = Date.now();
+    for (const [a, , n] of ask) books[bookOf(a)] = (books[bookOf(a)] || 0) + n;
+    const texts = this.all().filter(x => !x.q.startsWith(PAGE)).map(x => ({ ...x, upcoming: x.upcoming || now - x.used < DAY }));
+    const drop = makeRoom(texts, { books });
+    if (!drop) return;
+    for (const q of drop) this.sql.exec("DELETE FROM texts WHERE q = ?", q);
+    this.sql.exec("DELETE FROM texts WHERE q LIKE ?", `${PAGE}%`);
+    this.sql.exec("INSERT INTO texts (q, body, books, got, used) VALUES (?, ?, ?, ?, -1)", PAGE + slug, JSON.stringify(body), JSON.stringify(books), now);
+  }
   count() {
-    const all = this.all(), sum = list => list.reduce((n, x) => n + size(x), 0), ahead = all.filter(x => x.upcoming);
-    return { texts: all.length, verses: sum(all), upcoming: { texts: ahead.length, verses: sum(ahead) }, loadedAhead: this.ctx.storage.kv.get("day") || null };
+    const kept = this.all(), sum = list => list.reduce((n, x) => n + size(x), 0), ahead = kept.filter(x => x.upcoming);
+    const page = kept.find(x => x.q.startsWith(PAGE)), all = kept.filter(x => x !== page);
+    return { texts: all.length, verses: sum(all), upcoming: { texts: ahead.length, verses: sum(ahead) },
+      page: page ? { name: page.q.slice(PAGE.length), verses: size(page) } : null, loadedAhead: this.ctx.storage.kv.get("day") || null };
   }
 
   ask(q) {
@@ -137,7 +172,7 @@ export class Shelf extends DurableObject {
     if (!ahead.size) return;
 
     // What's here already is sorted out first, in one step, so nothing upcoming can be dropped below.
-    this.sql.exec("DELETE FROM texts WHERE got < ?", now - WEEK);
+    this.sql.exec("DELETE FROM texts WHERE got < ? OR q LIKE ?", now - WEEK, `${PAGE}%`);
     this.sql.exec("UPDATE texts SET upcoming = NULL");
     const here = new Map(this.all().map(x => [x.q, x]));
     let room = UPCOMING;
