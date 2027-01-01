@@ -15,14 +15,21 @@
 // A text more than a day old is still sent, while a fresh copy is fetched behind it. After a week
 // without a fresh copy it's thrown out. There is a single shelf, because the limits count every copy
 // kept anywhere. It knows when a text was last opened, but not by whom.
+//
+// It's also where everything the site asks of Crossway is counted, and sent or held back (crossway, below),
+// because Crossway's limits are for the whole site: 60 requests a minute, 1,000 an hour and 5,000 a day.
 
 import { DurableObject } from "cloudflare:workers";
-import { askCrossway, askPassages, bookOf, readAnswer, toQuery } from "./crossway.js";
+import { BUSY, NO_ANSWER, bookOf, toQuery } from "./crossway.js";
 
 export const MOST = 500, UPCOMING = 300, WEEKS = 2;
-const HOUR = 36e5, DAY = 864e5, WEEK = 7 * DAY, RETRY = 6e5;
+const MINUTE = 6e4, HOUR = 36e5, DAY = 864e5, WEEK = 7 * DAY, RETRY = 6e5;
 const PAGE = " page "; // starts a page's row. No text's question starts with a space (toQuery), so they can't be mixed up
 const ASKS = 35; // texts loaded ahead in one go: the free plan allows 50 requests, and some list the readings
+// How long, how many requests in that time, and how many of those are only for the main page's readings.
+// A little under Crossway's own limits, because its clock and this one won't agree to the second.
+export const LIMITS = [[MINUTE, 58, 10], [HOUR, 980, 80], [DAY, 4900, 400]];
+const PATIENCE = 8000, NO_RUSH = MINUTE; // milliseconds to wait for a turn: someone reading, and the shelf itself
 // Half the verses in each book, Genesis to Revelation. From tools/verse_counts.json.
 const HALF = [766, 606, 429, 644, 479, 329, 309, 42, 405, 347, 408, 359, 471, 411, 140, 203, 83, 535, 1230, 457, 111, 58, 646, 682, 77, 636, 178, 98, 36, 73, 10, 24, 52, 23, 28, 26, 19, 105, 27, 535, 339, 575, 439, 503, 216, 218, 128, 74, 77, 52, 47, 44, 23, 56, 41, 23, 12, 151, 54, 52, 30, 52, 6, 7, 12, 202];
 
@@ -30,6 +37,7 @@ const LIST = "https://brittlegill.us-west.host.bsky.network/xrpc/com.atproto.rep
   "?repo=did:plc:try6z4oskna2c5b6t3prmayd&collection=network.cosmik.collection&limit=100";
 const READING = /^(?:OT|R1|Ps|Ep|Go)(?: Alt)? (\d{4}-\d{2}-\d{2}) /;
 
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Detroit" }).format(Date.now());
 const size = x => Object.values(x.books).reduce((a, b) => a + b, 0);
 
 // Which texts must go so this one fits, or null if it can't. Each is { q, books, used, upcoming }.
@@ -66,10 +74,9 @@ export class Shelf extends DurableObject {
     this.asking = new Map(); // requests on their way, so ten people opening one text at once make one
     this.coming = new Set(); // linked passages on their way, for the same reason
     this.tried = 0;
-  }
-  async slow(way) { // TEMPORARY
-    if (way === "apart") return this.ctx.exports.Apart.slow();
-    const r = await fetch("https://httpbin.org/delay/4"); await r.text(); return r.status;
+    this.asks = ctx.storage.kv.get("asks") || []; // when Crossway was asked in the past day, and is about to be
+    this.pause = 0; // Crossway said to wait until then
+    this.works = null; // when it last gave a text
   }
   all() {
     return this.sql.exec("SELECT q, books, got, used, upcoming FROM texts").toArray().map(x => ({ ...x, books: JSON.parse(x.books) }));
@@ -81,16 +88,21 @@ export class Shelf extends DurableObject {
     const x = this.sql.exec("SELECT body, got, used FROM texts WHERE q = ?", q).toArray()[0], now = Date.now();
     if (!x || now - x.got > WEEK) return null;
     if (now - x.used > HOUR) this.sql.exec("UPDATE texts SET used = ? WHERE q = ?", now, q); // Cloudflare counts every write
-    if (now - x.got > DAY) this.ctx.waitUntil(this.ask(q).then(out => this.keep(q, out, true)).catch(e => console.warn("Kept the older copy", q, e)));
+    if (now - x.got > DAY) this.ctx.waitUntil(this.ask(q, { patience: NO_RUSH }).then(out => this.keep(q, out, true)).catch(e => console.warn("Kept the older copy", q, e)));
     return JSON.parse(x.body);
   }
-  // A text, from the shelf or from Crossway: { status, body }.
-  async text(q) {
+  // A text, from the shelf or from Crossway: { status, body }. `first` is for the main page's readings.
+  async text(q, first) {
     const body = this.have(q);
     if (body) return { status: 200, body };
-    const out = await this.ask(q);
+    const out = await this.ask(q, { first });
     this.keep(q, out, true);
     return { status: out.status, body: out.body };
+  }
+  // One that isn't kept: a text someone typed, or a long reading with its headings.
+  async once(q, more) {
+    const { status, body } = await this.ask(q, { more });
+    return { status, body };
   }
   // Where a long reading's sections start: verse numbers only, for the parallel-passages pages.
   sections(slug, ids) {
@@ -107,8 +119,11 @@ export class Shelf extends DurableObject {
     const body = x && Date.now() - x.got < DAY ? JSON.parse(x.body) : null;
     if (body && covers(new Set(body.passages.map(nameOf)))) return { status: 200, body };
     if (!ask) return null;
+    // If the whole page is still waiting its turn, a small request would only stand in line behind it.
+    const whole = only && [...this.coming].find(x => x.slug === slug && !x.only && !x.sent && covers(x.names));
+    if (whole) return whole.answer;
     const mine = { slug, only, names: new Set(ask.map(([a, z]) => `${a}-${z}`)) };
-    mine.answer = askPassages(ask, this.env.ESV_API_KEY).then(out => {
+    mine.answer = this.crossway(c => { mine.sent = true; return c.passages(ask); }).then(out => {
       if (out.status === 200 && !only) this.keepPage(slug, out.body, ask);
       return out;
     }).finally(() => this.coming.delete(mine));
@@ -132,11 +147,54 @@ export class Shelf extends DurableObject {
     return { texts: all.length, verses: sum(all), upcoming: { texts: ahead.length, verses: sum(ahead) },
       page: page ? { name: page.q.slice(PAGE.length), verses: size(page) } : null, loadedAhead: this.ctx.storage.kv.get("day") || null };
   }
-
-  ask(q) {
-    if (!this.asking.has(q)) this.asking.set(q, askCrossway(q, this.env.ESV_API_KEY).then(readAnswer).finally(() => this.asking.delete(q)));
-    return this.asking.get(q);
+  // For the Worker's own address: whether the key works, which takes a request only if nothing else has
+  // shown it lately, and how close the site is to Crossway's limits.
+  async health() {
+    const out = Date.now() - this.works < RETRY ? { status: 200 } : await this.ask("John 11:35");
+    const now = Date.now(), since = span => this.asks.filter(t => t > now - span && t <= now).length;
+    return { status: out.status, shelf: this.count(), asked: { pastMinute: since(MINUTE), pastHour: since(HOUR), pastDay: since(DAY),
+      heldBack: this.ctx.storage.kv.get("held")?.[today()] || 0, ...(this.pause > now ? { pausedFor: `${Math.ceil((this.pause - now) / 1000)} seconds` } : {}) } };
   }
+
+  ask(q, { first = false, more, patience } = {}) {
+    const key = `${first} ${!!more} ${q}`;
+    if (!this.asking.has(key)) this.asking.set(key, this.crossway(c => c.text(q, more), first, patience).finally(() => this.asking.delete(key)));
+    return this.asking.get(key);
+  }
+
+  // Everything asked of Crossway goes through here. Each request gets its turn: now if there's room, or
+  // the first moment there will be. If that's too long to wait, it isn't sent, and the page shows links.
+  async crossway(send, first = false, patience = PATIENCE) {
+    const at = this.when(first);
+    if (at - Date.now() > patience) return this.held(patience);
+    this.asks = [...this.asks, at].sort((a, b) => a - b);
+    this.ctx.storage.kv.put("asks", this.asks);
+    if (at > Date.now()) await new Promise(go => setTimeout(go, at - Date.now()));
+    if (this.pause > Date.now()) return this.held(patience);
+    const out = await send(this.ctx.exports.Crossway).catch(e => { console.warn("Crossway can't be reached", e); return NO_ANSWER; });
+    if (out.status === 200) this.works = Date.now();
+    if (out.status !== 429) return out;
+    this.pause = Date.now() + out.wait * 1000;
+    return this.held(patience);
+  }
+  // When the next request can go. In no stretch of a minute, an hour or a day are there more than the
+  // limit, and the main page's readings have some that nothing else can use.
+  when(first = false) {
+    const now = Date.now();
+    while (this.asks[0] <= now - DAY) this.asks.shift();
+    for (let at = Math.max(now, this.pause);;) {
+      const before = this.asks.filter(t => t <= at).length;
+      const later = Math.max(at, ...LIMITS.map(([span, most, kept]) => (this.asks[before - most + (first ? 0 : kept)] ?? -span) + span));
+      if (later === at) return at;
+      at = later;
+    }
+  }
+  held(patience) {
+    const day = today();
+    if (patience !== NO_RUSH) this.ctx.storage.kv.put("held", { [day]: (this.ctx.storage.kv.get("held")?.[day] || 0) + 1 });
+    return BUSY;
+  }
+
   // Puts a text on the shelf if the limits allow. One loaded ahead is only kept as an upcoming text.
   keep(q, { status, body, books }, opened, date) {
     if (status !== 200 || !books) return false;
@@ -155,10 +213,10 @@ export class Shelf extends DurableObject {
 
   // The first visit of each day, in Detroit, brings the upcoming texts up to date. Nobody waits for it.
   loadAhead() {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Detroit" }).format(Date.now());
-    if (this.ctx.storage.kv.get("day") === today || Date.now() - this.tried < RETRY) return;
+    const day = today();
+    if (this.ctx.storage.kv.get("day") === day || Date.now() - this.tried < RETRY) return;
     this.tried = Date.now();
-    this.ctx.waitUntil(this.tidy(today).then(() => this.ctx.storage.kv.put("day", today))
+    this.ctx.waitUntil(this.tidy(day).then(() => this.ctx.storage.kv.put("day", day))
       .catch(e => console.warn("The upcoming texts will be tried again in a few minutes", e)));
   }
   async tidy(today) {
@@ -190,8 +248,8 @@ export class Shelf extends DurableObject {
     for (const [q, date] of ahead) {
       if (now - (here.get(q)?.got || 0) < DAY / 2 && here.has(q)) continue;
       if (++asks > ASKS) break;
-      const out = await this.ask(q);
-      if (out.status === 429) throw new Error("Crossway asked for a pause");
+      const out = await this.ask(q, { patience: NO_RUSH });
+      if (out.status === 429) throw new Error("Crossway can't be asked for now");
       if (out.status === 200 && !this.keep(q, out, false, date)) break; // full: what comes later waits to be opened
     }
   }

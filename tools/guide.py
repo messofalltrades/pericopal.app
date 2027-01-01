@@ -1,7 +1,7 @@
 """The page around each guide Pericopal makes for a reading. Used by build_parallels.py and build_concord.py."""
 import html, os, re
 
-SHARED = 3  # the version of guide.css and guide.js; raise it when either changes
+SHARED = 4  # the version of guide.css and guide.js; raise it when either changes
 ICON = '<button type="button" class="icon" id="{id}" aria-label="{label}" title="{label}"{more}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{d}"/></svg></button>'
 IMAGE = ICON.format(id="image", label="Save as an image", more=" hidden", d="M4 5h16v14H4zM4 16.5l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9h.01")
 SHARE = ICON.format(id="share", label="Share", more="", d="M12 15V3.5M8 7.5l4-4 4 4M8.5 10.5h-3v10h13v-10h-3")

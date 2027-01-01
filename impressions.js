@@ -656,8 +656,8 @@ export function impressions(site) {
     } catch (e) {
       console.error(e);
       of.failed = e.status === 400 || e.status === 404 ? "Couldn't find that text. Check the reference and try again."
-        : e.status === 429 ? "Too many texts at once. Try again in a minute."
-        : "The text can't be loaded right now. You can still answer the questions.";
+        : "The text can't be shown here right now. You can still answer the questions.";
+      of.notFound = e.status === 400 || e.status === 404;
     }
     of.loading = false;
     if (on === of) box.dispatchEvent(new Event("text"));
@@ -666,9 +666,10 @@ export function impressions(site) {
   // The same links as under the text on the reading's own page.
   function readOnRow() {
     const p = el("p", "elsewhere", "Read it on "), at = el("span"), of = on;
-    at.append(...site.readOn(of.entry.ref));
+    const first = of.failed && !of.notFound ? [site.esvOrg(of.entry.ref)] : []; // when the words aren't here
+    at.append(...first, ...site.readOn(of.entry.ref));
     p.append(at);
-    site.linksFor(of.target).then(own => { if (own.length) at.replaceChildren(...site.readOn(of.entry.ref, own)); })
+    site.linksFor(of.target).then(own => { if (own.length) at.replaceChildren(...first, ...site.readOn(of.entry.ref, own)); })
       .catch(e => console.warn("The Logos link can't be loaded right now", e));
     return p;
   }

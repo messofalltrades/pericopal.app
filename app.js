@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=26";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=27";
 import { comments } from "./comments.js?v=2";
 
 const HANDLE = "pericopal.app";
@@ -1510,6 +1510,14 @@ function readOn(ref, own = []) {
   }), link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(ref)}&version=ESV`, true)];
 }
 
+// The same text at ESV.org, for when its words can't be shown here. Optional and half verses are
+// included, as they are in the text: "Isaiah 30:(8–14) 15–17" opens 30:8-14,15-17.
+function esvOrg(ref) {
+  const [, before, verses] = ref.split(" or ")[0].replace(/[–—]/g, "-").match(/^([^:]*:)(.*)$/) || [null, ref, ""];
+  const open = before + verses.replace(/(\d)[a-d]\b/g, "$1").split(/[\s,;()]+/).filter(Boolean).join(",");
+  return link("ESV.org", `https://www.esv.org/${encodeURIComponent(open)}/`, true);
+}
+
 // ---- hidden resources: { urlKey: when }, kept in this browser ----
 // The name is from when these were read and played marks. Keeping it means anything marked then is hidden now.
 const STORE = "pericopal-read";
@@ -2292,7 +2300,10 @@ async function showService(pack, rkey, keep) {
       $("credit").hidden = false;
     }, e => {
       console.error(e);
-      if (still()) put(el("p", "status", "The text can't be loaded right now. You can still read it at the links below."));
+      if (!still()) return;
+      const p = el("p", "status", "The text can't be shown here right now. You can read it at ");
+      p.append(esvOrg(r.ref), ", or at the links below.");
+      put(p);
     });
   }
 
@@ -2590,7 +2601,7 @@ async function mayPost() {
 const impressions = startImpressions({
   $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
   today, readingsOf, mySermons, listRecords, call, inLine, readingById,
-  readOn, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
+  readOn, esvOrg, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
   more: (...set) => set.length ? moreFor = set[0] : moreFor,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
   sermonFor, mayPost, sharesByMenu, talk,

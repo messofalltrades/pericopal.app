@@ -17,13 +17,16 @@
     { "tag": "v1", "new_sqlite_classes": ["Shelf"] },
     { "tag": "v2", "new_sqlite_classes": ["Lists"] }
   ],
-  // For texts people type into First impressions: 10 a minute for one person, 30 for everyone.
+  // What one person, or one Wi-Fi, can ask for in a minute. What the whole site asks of Crossway is
+  // counted in one place, by the shelf (LIMITS in esv-worker/src/shelf.js), because these limits are
+  // counted separately in each Cloudflare location.
   "ratelimits": [
+    // Texts people type into First impressions. Without it, they're turned off.
     { "name": "TYPED", "namespace_id": "3701", "simple": { "limit": 10, "period": 60 } },
-    { "name": "TYPED_ALL", "namespace_id": "3702", "simple": { "limit": 30, "period": 60 } },
-    // For the parallel-passages pages.
+    // The parallel-passages and Book of Concord pages.
     { "name": "PARA", "namespace_id": "3703", "simple": { "limit": 30, "period": 60 } },
-    { "name": "PARA_ALL", "namespace_id": "3704", "simple": { "limit": 50, "period": 60 } },
+    // For everyone: the main page's readings when the shelf is down, and nothing is counting.
+    { "name": "SPARE", "namespace_id": "3706", "simple": { "limit": 10, "period": 60 } },
     // For a page's heads-up that something was saved or removed.
     { "name": "TELL", "namespace_id": "3705", "simple": { "limit": 40, "period": 60 } }
   ]

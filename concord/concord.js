@@ -65,7 +65,7 @@ function open(place, marks) {
 }
 
 function page({ i, at: places }, label) {
-  const id = data.v[i], esvOrg = `https://www.esv.org/${encodeURIComponent(`${data.ref.match(/^(?:\d )?\D+(?= \d)/)[0]} ${chapter(id)}:${verse(id)}`)}/`;
+  const id = data.v[i], ref = `${data.ref.match(/^(?:\d )?\D+(?= \d)/)[0]} ${chapter(id)}:${verse(id)}`;
   const own = el("p", null, el("sup", null, label), el("span", "wait", "Loading…"));
   const terms = el("a", null, "Copyright");
   terms.href = "/copyright.html";
@@ -82,9 +82,9 @@ function page({ i, at: places }, label) {
   section.setAttribute("aria-label", `Verse ${label}`);
   section.fill = text => {
     own.lastChild.remove();
-    if (!text) return own.append(el("span", "wait", "The words didn't load."));
+    if (!text) return own.append(atEsvOrg(ref, "Read it at ESV.org"));
     words(own, text, false);
-    own.append(" ", SAMPLE ? el("span", "wait", "(sample)") : link(esvOrg, "(ESV)"));
+    own.append(" ", SAMPLE ? el("span", "wait", "(sample)") : atEsvOrg(ref, "(ESV)"));
   };
   return section;
 }

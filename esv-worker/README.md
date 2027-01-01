@@ -4,8 +4,8 @@ A small Cloudflare Worker. It holds Crossway's API key and returns the ESV text 
 
 - Cloudflare builds it from this repository whenever it changes. Its settings are in `wrangler.jsonc` at the top of the repository, where Cloudflare looks by default.
 - The key is the secret `ESV_API_KEY`, set in the Worker's settings in Cloudflare. Never put it in this repository.
-- Typed texts are limited to 10 a minute for one person and 30 for everyone, and to two chapters. The limits are in `wrangler.jsonc`. Without them, typed texts are turned off.
-- Open the Worker's address in a browser to check that the key works and how full the shelf is. That page shows no Bible text.
+- Typed texts are limited to 10 a minute for one person, and to two chapters. The limit is in `wrangler.jsonc`. Without it, typed texts are turned off.
+- Open the Worker's address in a browser to check that the key works, how full the shelf is and how much has been asked of Crossway. That page shows no Bible text.
 - Crossway doesn't allow AI systems to read the ESV text. When an AI tool works on the site, use `pericopal.app/?sample`, which shows sample lines instead.
 
 ## The shelf
@@ -16,9 +16,21 @@ A small Cloudflare Worker. It holds Crossway's API key and returns the ESV text 
 - **Recent:** whatever else people open. When room runs out, the text unopened the longest goes first.
 - **One page:** the linked passages of the parallel-passages page opened last, if they fit without moving anything opened in the past day. They're the first to go, and never last past the next day.
 
-A text more than a day old is still sent while a fresh copy is fetched, and is thrown out after a week without one. If the shelf fails, the Worker asks Crossway directly, as it did before. The limits are the constants at the top of the file. The shelf is a Cloudflare Durable Object, set up in `wrangler.jsonc`. It records when a text was last opened, not by whom. Typed texts aren't kept.
+A text more than a day old is still sent while a fresh copy is fetched, and is thrown out after a week without one. The limits are the constants at the top of the file. The shelf is a Cloudflare Durable Object, set up in `wrangler.jsonc`. It records when a text was last opened, not by whom. Typed texts aren't kept.
 
 To empty it, add a second migration to `wrangler.jsonc` that deletes the class. Going back to a version without the shelf needs that too.
+
+## Everything asked of Crossway
+
+Crossway allows the whole site 60 requests a minute, 1,000 an hour and 5,000 a day. So every request goes through the shelf (`crossway` in `src/shelf.js`), which counts them in one place and stays a little under those limits (`LIMITS`). It remembers the past day's count even when Cloudflare puts it to sleep.
+
+- **The main page's readings come first:** 10 requests a minute, 80 an hour and 400 a day are kept for them.
+- **In a rush:** a request waits up to 8 seconds for its turn. If that isn't enough, it isn't sent, and the page shows links to ESV.org in place of the words. The same happens whenever the words can't be had.
+- **If Crossway says to wait,** nothing is sent until the time it gives.
+- **If the shelf is down,** nothing is counting, so only the main page's readings get through, 10 a minute (`SPARE` in `wrangler.jsonc`).
+- **Requests are sent from `Crossway` in `src/crossway.js`, not from the shelf itself.** A Durable Object can have only six requests waiting at a time, for everyone together. Measured on Cloudflare Jan 1, 2027: of 12 sent at once from the shelf, the last six waited for the first six. Sent this way, none did.
+
+The Worker's own address shows `askedOfCrossway`: the past minute, hour and day, and `heldBack`, how many requests from pages weren't sent today. If that's often above 0, the site is outgrowing the limits.
 
 ## The shared lists
 

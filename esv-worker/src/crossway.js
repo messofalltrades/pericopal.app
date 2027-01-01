@@ -1,8 +1,19 @@
 // Asking Crossway for the ESV, and reading what comes back. Crossway's terms: https://api.esv.org/
 
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+// What the shelf sends its questions through (shelf.js counts them first). It can't send them itself: a
+// Durable Object can have only six requests waiting at a time, for everybody together (measured Jan 1,
+// 2027), and Crossway can take 18 seconds over one. From here, each goes on its own. Only this Worker
+// can call it.
+export class Crossway extends WorkerEntrypoint {
+  text(q, more) { return askCrossway(q, this.env.ESV_API_KEY, more).then(readAnswer); }
+  passages(asked) { return askPassages(asked, this.env.ESV_API_KEY); }
+}
+
 // Crossway refuses an address of 4,300 characters (tried Jan 1, 2027; 3,965 was fine), and asking for a
 // whole page of linked passages comes close. So ":" and ";" aren't spelled out as %3A and %3B.
-export function askCrossway(q, key, more = {}) {
+export function askCrossway(q, key, more) {
   const params = new URLSearchParams({
     "include-passage-references": "false", "include-headings": "false", "include-footnotes": "false",
     "include-verse-numbers": "true", "include-first-verse-numbers": "true",
@@ -14,11 +25,15 @@ export function askCrossway(q, key, more = {}) {
   return fetch(`https://api.esv.org/v3/passage/text/?${params}&q=${plain}`, { headers: { Authorization: `Token ${key}` } });
 }
 
+// What a page gets when Crossway can't be asked. It then shows links to ESV.org in place of the words.
+export const BUSY = { status: 429, body: { error: "The words can't be shown right now." } };
+export const NO_ANSWER = { status: 502, body: { error: "The text can't be loaded right now." } };
+
 // Crossway's answer as the page wants it: { status, body }. With a text comes how many of its verses
 // are from each book, which the shelf counts by, or null if that can't be told.
 export async function readAnswer(r) {
-  if (r.status === 429) return { status: 429, body: { error: "Too many requests. Try again in a minute." } };
-  if (!r.ok) return { status: 502, body: { error: "The text can't be loaded right now." } };
+  if (r.status === 429) return { ...BUSY, wait: Number(r.headers.get("Retry-After")) || 30 }; // seconds
+  if (!r.ok) return NO_ANSWER;
   const got = await r.json();
   if (!got.passages?.length) return { status: 404, body: { error: "No text found for that reference." } };
   return { status: 200, books: versesByBook(got),
@@ -38,7 +53,7 @@ export function versesByBook({ passages, passage_meta, parsed }) {
 
 // Many passages at once, for a parallel-passages page. Each is [first verse, last verse], and one can
 // sit inside another, so every answer is matched to its own two ends.
-export async function askPassages(asked, key) {
+async function askPassages(asked, key) {
   const r = await askCrossway(asked.map(([a, z]) => refOf(a, z)).join(";"), key);
   if (!r.ok) return readAnswer(r);
   const { passages = [], parsed = [] } = await r.json();

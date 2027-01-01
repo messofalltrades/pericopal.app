@@ -11,19 +11,16 @@
 //   POST /changed                ->  a page's heads-up that records changed: ["at://...", ...]
 //   GET /check/luke-2-40-52      ->  whether that page's reading is on the shelf, without any Bible text
 //       ?v=3                         how its linked passages come: how many, and how long it took
-//   GET /                        ->  whether the key works, how full the shelf is, and how the lists are
-//                                    doing, without any Bible text
-// The readings people are using are kept on a shelf (shelf.js), within Crossway's limits. Nothing else
-// is stored, and nothing about who asked. Crossway's terms: https://api.esv.org/
+//   GET /                        ->  whether the key works, how full the shelf is, how much has been asked of
+//                                    Crossway, and how the lists are doing, without any Bible text
+// The readings people are using are kept on a shelf (shelf.js), within Crossway's limits. It also counts
+// what the whole site asks of Crossway and holds back what would be too much. A page that gets no words
+// shows links to ESV.org. Nothing else is stored, and nothing about who asked. Crossway's terms: https://api.esv.org/
 
-import { askCrossway, askPassages, bookOf, readAnswer, refOf, toQuery } from "./crossway.js";
+import { BUSY, NO_ANSWER, askCrossway, bookOf, readAnswer, refOf, toQuery } from "./crossway.js";
+export { Crossway } from "./crossway.js";
 export { Shelf } from "./shelf.js";
 export { Lists } from "./lists.js";
-// TEMPORARY, for step 3: whether requests from one object wait for each other. Nothing here asks Crossway.
-import { WorkerEntrypoint } from "cloudflare:workers";
-export class Apart extends WorkerEntrypoint {
-  async slow() { const r = await fetch("https://httpbin.org/delay/4"); await r.text(); return r.status; }
-}
 
 const SITE = "https://pericopal.app";
 const RECORDS = "https://brittlegill.us-west.host.bsky.network/xrpc/com.atproto.repo.getRecord" +
@@ -36,6 +33,7 @@ export default {
     const say = (status, body) => Response.json(body, { status, headers: {
       "Access-Control-Allow-Origin": SITE, "Cache-Control": "no-store", "Vary": "Origin", "X-Content-Type-Options": "nosniff"
     } });
+    const answer = ({ status, body }) => say(status, body);
     try {
       // The shared lists (lists.js). If they can't help, the page reads people's accounts itself.
       if (pathname === "/list" || pathname === "/changed") {
@@ -59,16 +57,10 @@ export default {
       if (request.method !== "GET") return say(405, { error: "Only GET is supported." });
       if (!env.ESV_API_KEY) return say(503, { error: "The ESV key hasn't been added yet." });
       if (pathname === "/") {
-        const r = await askCrossway("John 11:35", env.ESV_API_KEY);
-        const kept = await shelfOf(env)?.count().catch(() => null);
-        return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working",
-          lists: await env.LISTS?.getByName("all", { locationHint: "enam" }).count().catch(() => "not working") || "not set up" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
-      }
-      const way = pathname.match(/^\/try\/(direct|apart)$/)?.[1]; // TEMPORARY
-      if (way) {
-        if (!(await env.TYPED.limit({ key: "try" })).success) return say(429, { error: "Too many requests." });
-        const began = Date.now();
-        return say(200, { way, took: await Promise.all(Array.from({ length: 12 }, () => shelfOf(env).slow(way).then(x => [x, Date.now() - began], e => [String(e), Date.now() - began]))) });
+        const { status, shelf, asked } = await shelfOf(env)?.health().catch(() => null) || {};
+        return say(200, { ok: status === 200 ? "The ESV key works." : status ? `No text came from Crossway (${status}).` : "The shelf isn't working.",
+          typed: !!env.TYPED, askedOfCrossway: asked, shelf,
+          lists: await env.LISTS?.getByName("all", { locationHint: "enam" }).count().catch(() => "not working") || "not set up" });
       }
       const checked = pathname.match(/^\/check\/([a-z0-9-]{3,80})$/)?.[1];
       if (checked) {
@@ -86,34 +78,26 @@ export default {
       if (pathname === "/text") {
         const { q, error } = typedQuery(searchParams.get("q"));
         if (error) return say(400, { error });
-        // Crossway allows the whole site 60 lookups a minute and 5,000 a day. Without the limits set
-        // in wrangler.jsonc, typed texts stay off.
-        if (!env.TYPED || !env.TYPED_ALL) return say(503, { error: "Typed texts aren't set up yet." });
-        const who = request.headers.get("CF-Connecting-IP") || "unknown";
-        if (!(await env.TYPED.limit({ key: who })).success || !(await env.TYPED_ALL.limit({ key: "all" })).success)
-          return say(429, { error: "Too many requests. Try again in a minute." });
-        return answer(await askCrossway(q, env.ESV_API_KEY), say);
+        return answer(await tooMany(env.TYPED, request) || await asks(shelfOf(env)?.once(q)) || NO_ANSWER);
       }
       const page = pathname.match(/^\/p\/([a-z0-9-]{3,80})$/)?.[1];
       if (page) {
         const { ok, status, data } = await pageData(page), shelf = shelfOf(env);
         if (!ok) return status === 404 ? say(404, { error: "No such reading." }) : say(502, { error: "The reading can't be looked up right now." });
         if (searchParams.has("v") || searchParams.has("b")) {
-          const { status, body } = await linkedPassages(page, data, searchParams, env, request);
-          return say(status, body);
+          return answer(await linkedPassages(page, data, searchParams, env, request));
         }
         // The reading itself is usually on the shelf, and then Crossway isn't asked and nothing is counted.
-        const kept = await keptReading(page, data, shelf).catch(e => console.warn("The shelf didn't answer", e));
+        const kept = await asks(keptReading(page, data, shelf));
         if (kept) return say(200, kept);
-        const no = await tooMany(env, request);
-        return no ? say(no.status, no.body) : freshReading(page, data, shelf, env.ESV_API_KEY, say);
+        return answer(await tooMany(env.PARA, request) || await asks(freshReading(page, data, shelf)) || NO_ANSWER);
       }
       const id = pathname.match(/^\/([a-z0-9]{8,20})$/)?.[1];
       if (!id) return say(404, { error: "No such reading." });
 
       // Everything on the shelf is one of Pericopal's readings, so a text that's there needs no looking up.
       const shelf = shelfOf(env), said = (searchParams.get("ref") || "").slice(0, 120);
-      const kept = said && await shelf?.have(toQuery(said)).catch(e => console.warn("The shelf didn't answer", e));
+      const kept = said && await asks(shelf?.have(toQuery(said)));
       if (kept) return say(200, kept);
 
       const found = await fetch(RECORDS + id);
@@ -123,10 +107,10 @@ export default {
       if (!READING_NAME.test(name || "")) return say(404, { error: "No such reading." });
 
       const q = toQuery((description || "").split(" · ")[0]);
-      try {
-        if (shelf) { const { status, body } = await shelf.text(q); return say(status, body); }
-      } catch (e) { console.warn("The shelf didn't answer", e); } // then ask Crossway directly
-      return answer(await askCrossway(q, env.ESV_API_KEY), say);
+      const sent = await asks(shelf?.text(q, true));
+      if (sent) return answer(sent);
+      // If the shelf is down, the main page's readings still get through, a few a minute. Nothing else does.
+      return answer(env.SPARE && (await env.SPARE.limit({ key: "all" })).success ? await readAnswer(await askCrossway(q, env.ESV_API_KEY)) : BUSY);
     } catch (e) {
       return say(502, { error: "The text can't be loaded right now." });
     }
@@ -136,17 +120,11 @@ export default {
 // The one shelf for the whole site, near Michigan.
 const shelfOf = env => env.SHELF?.getByName("esv", { locationHint: "enam" });
 
-// Rate limits for the parallel-passages pages, set in wrangler.jsonc, as for typed texts.
-async function tooMany(env, request) {
-  if (!env.PARA || !env.PARA_ALL) return { status: 503, body: { error: "Parallel passages aren't set up yet." } };
-  const who = request.headers.get("CF-Connecting-IP") || "unknown";
-  if ((await env.PARA.limit({ key: who })).success && (await env.PARA_ALL.limit({ key: "all" })).success) return null;
-  return { status: 429, body: { error: "Too many requests. Try again in a minute." } };
-}
-
-async function answer(r, say) {
-  const { status, body } = await readAnswer(r);
-  return say(status, body);
+// What the shelf says, or nothing if it's down.
+const asks = answer => Promise.resolve(answer).catch(e => console.warn("The shelf didn't answer", e));
+// How much one person, or one Wi-Fi, can ask for in a minute (wrangler.jsonc). Without the limit, nothing.
+async function tooMany(limit, request) {
+  return limit && (await limit.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" })).success ? null : BUSY;
 }
 
 // ---- the reading on a parallel-passages or Book of Concord page, verse by verse ----
@@ -170,22 +148,16 @@ function cutUp(body, data, sections) {
   return { verses };
 }
 // Not kept yet: Crossway is asked, and the shelf keeps the answer if there's room.
-async function freshReading(slug, data, shelf, key, say) {
-  if (shelf) try {
-    const sections = data.v.length > LONG ? await shelf.sections(slug) : [];
-    if (sections) {
-      const { status, body } = await shelf.text(toQuery(data.ref));
-      return say(status, status === 200 ? cutUp(body, data, sections) : body);
-    }
-  } catch (e) { console.warn("The shelf didn't answer", e); } // then ask Crossway directly
-  const r = await askCrossway(toQuery(data.ref), key, {
+async function freshReading(slug, data, shelf) {
+  if (!shelf) return null;
+  const q = toQuery(data.ref), sections = data.v.length > LONG ? await shelf.sections(slug) : [];
+  const { status, body } = sections ? await shelf.text(q) : await shelf.once(q, {
     "include-headings": "true", "include-heading-horizontal-lines": "true", "horizontal-line-length": "10"
   });
-  if (!r.ok) return answer(r, say);
-  const verses = byVerse((await r.json()).passages || [], data.v);
-  if (data.v.length > LONG && verses.some(v => v.text))
-    await shelf?.sections(slug, data.v.filter((_, i) => verses[i].section)).catch(e => console.warn("The sections weren't kept", e));
-  return say(200, { verses });
+  if (status !== 200) return { status, body };
+  const cut = cutUp(body, data, sections || []);
+  if (!sections && cut.verses.some(v => v.text)) await shelf.sections(slug, data.v.filter((_, i) => cut.verses[i].section));
+  return { status, body: cut };
 }
 
 // ---- the passages linked to a reading ----
@@ -193,8 +165,8 @@ async function linkedPassages(slug, data, query, env, request) {
   const only = query.has("only"), { found, need, asked } = linkedTo(data, query, only), shelf = shelfOf(env);
   if (!asked.length) return found ? { status: 200, body: { passages: [] } } : { status: 404, body: { error: "No passages there." } };
   // What's on the shelf, or already on its way for someone else, is sent without asking Crossway, and isn't counted.
-  const ask = more => shelf?.linked(slug, need, only, more).catch(e => console.warn("The shelf didn't answer", e));
-  return await ask() || await tooMany(env, request) || await ask(asked) || await askPassages(asked, env.ESV_API_KEY);
+  const ask = more => asks(shelf?.linked(slug, need, only, more));
+  return await ask() || await tooMany(env.PARA, request) || await ask(asked) || NO_ANSWER;
 }
 // Parallel passages. Only what the site itself lists for a reading (parallels/<slug>/data.json)
 // can be asked for. Crossway allows 500 verses, and half of any book, at a time, the reading's own among

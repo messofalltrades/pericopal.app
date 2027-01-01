@@ -18,7 +18,7 @@ const tint = o => o < 39 ? "var(--blue)" : "var(--gold)";
 const said = n => `${n} passage${n === 1 ? "" : "s"}`;
 const distinct = list => new Set(list.map(l => `${l.a}-${l.z}`)).size;
 
-let data, links, text = [], stretches = null, many = false, failed = false;
+let data, links, text = [], stretches = null, many = false;
 const state = { zoom: null, verse: null, book: null };
 
 const label = i => many ? `${chapter(data.v[i])}:${verse(data.v[i])}` : `${verse(data.v[i])}`;
@@ -267,7 +267,7 @@ function draw() {
 
   const inside = zoomable && !out;
   $("head").textContent = inside ? `${oneName(bookOf(data.v[first]))} ${many ? range(first, last) : `${chapter(data.v[first])}:${range(first, last)}`}` : data.ref;
-  setSub(failed && !inside ? "The reading's text didn't load" : `Parallel passages in ${ids.length} book${ids.length === 1 ? "" : "s"}`);
+  setSub(`Parallel passages in ${ids.length} book${ids.length === 1 ? "" : "s"}`);
   // Zoomed in, Back goes to the whole reading first.
   stepBack = inside ? () => zoom(null) : null;
   $("back").setAttribute("aria-label", inside ? `Back to ${data.ref}` : "Back");
@@ -284,10 +284,10 @@ function fill(found) {
   Object.assign(panel, { key, zoom: state.zoom });
   const at = state.verse, ref = at === null ? data.ref : refName(data.v[at], data.v[at]);
   panel.title.replaceChildren(el("span", null, at === null ? BOOKS[state.book] : ref));
-  if (text.length) panel.title.append(SAMPLE ? el("small", null, "(sample)") : link(`https://www.esv.org/${encodeURIComponent(ref.replace("–", "-"))}/`, "(ESV)"));
-  if (at !== null) panel.body.replaceChildren(text[at] ? words(el("p"), text[at], false) : el("p", "status", "The words didn't load."));
+  if (text.length) panel.title.append(SAMPLE ? el("small", null, "(sample)") : atEsvOrg(ref, "(ESV)"));
+  if (at !== null) panel.body.replaceChildren(text[at] ? words(el("p"), text[at], false) : el("p", null, atEsvOrg(ref, "Read it at ESV.org")));
   else panel.body.replaceChildren(...[...new Set(found.map(l => l.i))].sort((a, b) => a - b)
-    .map(i => el("p", "line", el("b", null, label(i)), words(el("span"), text[i] || "", false))));
+    .map(i => el("p", "line", el("b", null, label(i)), text[i] ? words(el("span"), text[i], false) : atEsvOrg(refName(data.v[i], data.v[i]), "Read it at ESV.org"))));
   panel.body.scrollTop = 0;
   clearTimeout(settling);
   const ask = asking();
@@ -321,9 +321,10 @@ async function load(found, ask) {
 async function passages(found, ask) {
   if (ready(found, ask)) return loaded;
   const whole = load(found, ask).then(() => { if (ready(found, ask)) return loaded; throw new Error("The text can't be loaded right now."); });
-  const some = new Promise(go => setTimeout(go, began + HURRY - performance.now()))
-    .then(() => ready(found, ask) ? loaded : esv(`${ask}&only`).then(byName));
-  try { return await Promise.any([whole, some]); } catch (e) { throw e.errors?.[0] || e; }
+  const hurry = new Promise(go => setTimeout(go, began + HURRY - performance.now()));
+  const soon = await Promise.race([whole, hurry]); // if it can't be had, that's known at once
+  if (soon) return soon;
+  try { return await Promise.any([whole, esv(`${ask}&only`).then(byName)]); } catch (e) { throw e.errors?.[0] || e; }
 }
 
 async function open(found) {
@@ -335,20 +336,22 @@ async function open(found) {
   sheet.replaceChildren(el("div", "top", el("h2", null, title, el("span", null, said(distinct(found)))), close), body);
   sheet.showModal();
   try {
-    const texts = SAMPLE ? new Map(found.map(l => [nameOf(l), "This is sample text standing in for the ESV, about the length of one verse."])) : await passages(found, ask);
-    body.replaceChildren();
+    // Without the words, the references are still here, and each opens at ESV.org.
+    const texts = SAMPLE ? new Map(found.map(l => [nameOf(l), "This is sample text standing in for the ESV, about the length of one verse."]))
+      : await passages(found, ask).catch(e => console.warn(e));
+    body.replaceChildren(texts ? "" : el("p", "status", "The words can't be shown right now. Tap a reference to read it at ESV.org."));
     const most = Math.max(...found.map(l => found.filter(x => x.i === l.i).length)), step = Math.min(5, 40 / most), inset = 52 + (most - 1) * step;
     for (const i of [...new Set(found.map(l => l.i))].sort((a, b) => a - b)) {
       const items = found.filter(l => l.i === i).sort((a, b) => a.a - b.a);
       const own = el("div", "own", at === null ? el("h3", null, refName(data.v[i], data.v[i])) : null);
-      if (text[i]) own.append(words(el("p"), text[i], false));
+      own.append(text[i] ? words(el("p"), text[i], false) : el("p", null, atEsvOrg(refName(data.v[i], data.v[i]), "Read it at ESV.org")));
       // The threads run down the margin side by side. The nearest passage takes the one on the
       // right, so none of them cross.
       const lane = k => inset - 32 - k * step;
       const group = el("div", "group", ...items.map((l, k) => {
-        const name = refName(l.a, l.z), raw = texts.get(nameOf(l));
-        const quote = raw === undefined ? el("p", "kept", "Not shown here, to stay within Crossway's limits. Tap the reference to read it.") : words(el("p"), raw, l.a !== l.z);
-        const art = el("article", "item", el("h4", null, link(`https://www.esv.org/${encodeURIComponent(name.replace("–", "-"))}/`, name)), quote);
+        const name = refName(l.a, l.z), raw = texts?.get(nameOf(l));
+        const quote = !texts ? null : raw === undefined ? el("p", "kept", "Not shown here, to stay within Crossway's limits. Tap the reference to read it.") : words(el("p"), raw, l.a !== l.z);
+        const art = el("article", "item", el("h4", null, atEsvOrg(name, name)), quote);
         const rest = items.slice(k + 1);
         art.style.setProperty("--in", `${inset}px`);
         const reach = inset - lane(k) - 8, turn = shape("svg", { width: reach, height: 34, "aria-hidden": "true", style: `left:${lane(k)}px;stroke:${tint(l.o)}` });
@@ -359,14 +362,14 @@ async function open(found) {
       }));
       body.append(el("section", null, own, group));
     }
-    const terms = el("a", null, "Copyright");
+    const terms = el("a", null, "Copyright"), shown = texts || text.length;
     terms.href = "/copyright.html";
     body.append(el("p", "credit", "Cross references from ", link(OPENBIBLE, "OpenBible.info"), " (CC BY). ",
-      ...(SAMPLE ? ["Sample text, not the ESV."] : ["Scripture quotations are from the ESV® Bible, © Crossway (", link("https://www.esv.org/", "ESV"), "). ", terms, "."])));
+      ...(SAMPLE ? ["Sample text, not the ESV."] : !shown ? [] : ["Scripture quotations are from the ESV® Bible, © Crossway (", link("https://www.esv.org/", "ESV"), "). ", terms, "."])));
     body.scrollTop = 0;
   } catch (e) {
     console.warn(e);
-    body.replaceChildren(el("p", "status", e.message || "The text can't be loaded right now."));
+    body.replaceChildren(el("p", "status", "The passages can't be shown right now."));
   }
 }
 
@@ -473,10 +476,7 @@ async function start() {
     const got = SAMPLE ? { verses: data.v.map((_, i) => ({ text: "This is sample text standing in for a verse of the reading.", section: i % 9 === 0, paragraph: i % 4 === 0 })) } : await esv();
     marks = got.verses;
     text = got.verses.map(v => v.text);
-  } catch (e) {
-    console.warn(e);
-    failed = true;
-  }
+  } catch (e) { console.warn(e); } // the map still works, with links in place of the words
   if (data.v.length > LIMIT) stretches = cut(marks);
   $("map").replaceChildren(board.svg, board.verse, board.book);
   $("panel").append(el("div", "bar", panel.title, act("icon", "Previous", icon("M15 5l-7 7 7 7"), () => next(-1)), act("icon", "Next", icon("M9 5l7 7-7 7"), () => next(1)),

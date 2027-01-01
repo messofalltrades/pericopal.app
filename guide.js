@@ -31,6 +31,8 @@ async function esv(query = "", wait = 20000) {
   if (!r.ok) throw new Error(body.error || "The text can't be loaded right now.");
   return body;
 }
+// A verse or passage at ESV.org: beside its words, or in their place when they can't be shown.
+const atEsvOrg = (ref, text) => link(`https://www.esv.org/${encodeURIComponent(ref.replace("–", "-"))}/`, text);
 // Crossway's text with its "[41]" verse numbers, or without them for a single verse.
 function words(node, raw, numbers) {
   raw.split(/\[(\d+(?::\d+)?)\]\s*/).forEach((x, i) => {
