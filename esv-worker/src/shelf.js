@@ -18,7 +18,7 @@ import { DurableObject } from "cloudflare:workers";
 import { askCrossway, readAnswer, toQuery } from "./crossway.js";
 
 export const MOST = 500, UPCOMING = 300, WEEKS = 2;
-const DAY = 864e5, WEEK = 7 * DAY, RETRY = 6e5;
+const HOUR = 36e5, DAY = 864e5, WEEK = 7 * DAY, RETRY = 6e5;
 const ASKS = 35; // texts loaded ahead in one go: the free plan allows 50 requests, and some list the readings
 // Half the verses in each book, Genesis to Revelation. From tools/verse_counts.json.
 const HALF = [766, 606, 429, 644, 479, 329, 309, 42, 405, 347, 408, 359, 471, 411, 140, 203, 83, 535, 1230, 457, 111, 58, 646, 682, 77, 636, 178, 98, 36, 73, 10, 24, 52, 23, 28, 26, 19, 105, 27, 535, 339, 575, 439, 503, 216, 218, 128, 74, 77, 52, 47, 44, 23, 56, 41, 23, 12, 151, 54, 52, 30, 52, 6, 7, 12, 202];
@@ -70,9 +70,9 @@ export class Shelf extends DurableObject {
   // A text that's kept, or null.
   have(q) {
     this.loadAhead();
-    const x = this.sql.exec("SELECT body, got FROM texts WHERE q = ?", q).toArray()[0], now = Date.now();
+    const x = this.sql.exec("SELECT body, got, used FROM texts WHERE q = ?", q).toArray()[0], now = Date.now();
     if (!x || now - x.got > WEEK) return null;
-    this.sql.exec("UPDATE texts SET used = ? WHERE q = ?", now, q);
+    if (now - x.used > HOUR) this.sql.exec("UPDATE texts SET used = ? WHERE q = ?", now, q); // Cloudflare counts every write
     if (now - x.got > DAY) this.ctx.waitUntil(this.ask(q).then(out => this.keep(q, out, true)).catch(e => console.warn("Kept the older copy", q, e)));
     return JSON.parse(x.body);
   }

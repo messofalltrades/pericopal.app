@@ -91,7 +91,7 @@ export class Lists extends DurableObject {
       "services (name TEXT PRIMARY KEY, checked INTEGER, trouble INTEGER DEFAULT 0, due INTEGER DEFAULT 0)",
       "jobs (id INTEGER PRIMARY KEY, kind TEXT, arg TEXT, service TEXT, after INTEGER, tries INTEGER DEFAULT 0, UNIQUE (kind, arg, service))"
     ]) this.sql.exec(`CREATE TABLE IF NOT EXISTS ${q}`);
-    for (const q of ["links_coll ON links (coll)", "links_card ON links (card)", "recs_target ON recs (target)", "colls_service ON colls (service)", "sermons_service ON sermons (service)", "gone_link ON gone (link)"])
+    for (const q of ["links_coll ON links (coll)", "links_card ON links (card)", "recs_target ON recs (target)", "colls_service ON colls (service)", "sermons_service ON sermons (service)", "gone_link ON gone (link)", "jobs_service ON jobs (service)"])
       this.sql.exec(`CREATE INDEX IF NOT EXISTS ${q}`);
     this.made = new Map();     // service -> the list as it was last sent, until something changes
     this.finding = new Map();  // people being looked up, so several records at once make one request
@@ -110,7 +110,7 @@ export class Lists extends DurableObject {
   async list(service) {
     const idle = Date.now() - this.visited > LINGER, day = detroit(), sent = this.kv.get("sent");
     this.visited = Date.now();
-    this.kv.put("visited", this.visited);
+    if (this.visited - (this.kv.get("visited") || 0) > 60e3) this.kv.put("visited", this.visited); // writes are counted too
     await this.wake();
     if (idle) { const next = await this.ctx.storage.getAlarm(); if (next > Date.now() + BUSY) await this.ctx.storage.setAlarm(Date.now() + 1000); }
     if (Date.now() - (this.kv.get("heard") || 0) > DEAF || !this.one("SELECT checked FROM services WHERE name = ?", service)?.checked) return null;
@@ -295,7 +295,7 @@ export class Lists extends DurableObject {
     for (const { name } of this.all("SELECT name FROM services WHERE due > 0 AND due <= ? ORDER BY name < ?, CASE WHEN name >= ? THEN name END, name DESC LIMIT 4", Date.now(), today, today)) this.checkService(name);
   }
   checkService(name) {
-    if (this.one("SELECT 1 AS n FROM jobs WHERE service = ?", name) || this.one("SELECT 1 AS n FROM jobs WHERE kind = 'page'")) return;
+    if (this.one("SELECT 1 AS n FROM jobs WHERE service = ? LIMIT 1", name) || this.one("SELECT 1 AS n FROM jobs WHERE kind = 'page'")) return;
     const colls = this.all("SELECT uri, value FROM colls WHERE service = ?", name), pack = colls.find(c => PACK.test(JSON.parse(c.value).name));
     for (const c of colls) this.queue("into", c.uri, name);
     for (const s of this.all("SELECT uri FROM sermons WHERE service = ?", name)) { this.queue("record", s.uri, name); this.queue("into", s.uri, name); }
@@ -310,7 +310,9 @@ export class Lists extends DurableObject {
     this.left = budget;
     this.working = (async () => {
       while (this.left > 0) {
-        const jobs = this.all("SELECT * FROM jobs WHERE after <= ? ORDER BY service <> '', id LIMIT 5", Date.now());
+        // Cloudflare counts every row a lookup passes over, so these stop as soon as they have enough.
+        const due = Date.now(), jobs = this.all("SELECT * FROM jobs WHERE service = '' AND after <= ? ORDER BY id LIMIT 5", due);
+        if (jobs.length < 5) jobs.push(...this.all("SELECT * FROM jobs WHERE service <> '' AND after <= ? ORDER BY id LIMIT ?", due, 5 - jobs.length));
         if (!jobs.length) break;
         await Promise.all(jobs.map(async j => {
           try {
@@ -328,17 +330,17 @@ export class Lists extends DurableObject {
         }));
       }
       this.finish();
-      return !!this.one("SELECT 1 AS n FROM jobs WHERE after <= ? UNION SELECT 1 FROM services WHERE due > 0 AND due <= ?", Date.now() + 1500, Date.now());
+      return !!this.one("SELECT EXISTS (SELECT 1 FROM jobs WHERE after <= ?) OR EXISTS (SELECT 1 FROM services WHERE due > 0 AND due <= ?) AS n", Date.now() + 1500, Date.now()).n;
     })().finally(() => { this.working = null; });
     return this.working;
   }
   // A service whose jobs are all done is ready. One that had trouble is tried again in an hour, and
   // keeps whatever standing it had.
   finish() {
-    for (const s of this.all("SELECT name, trouble FROM services WHERE due = -1 AND name NOT IN (SELECT service FROM jobs)"))
+    for (const s of this.all("SELECT name, trouble FROM services WHERE due = -1 AND NOT EXISTS (SELECT 1 FROM jobs WHERE service = services.name)"))
       if (s.trouble) this.run("UPDATE services SET due = ? WHERE name = ?", Date.now() + 36e5, s.name);
       else this.run("UPDATE services SET due = 0, checked = ? WHERE name = ?", Date.now(), s.name);
-    if (this.sweep?.done && !this.one("SELECT 1 AS n FROM jobs WHERE tries = 0") && !this.one("SELECT 1 AS n FROM services WHERE due = -1 OR due > 0 AND due <= ?", Date.now())) {
+    if (this.sweep?.done && !this.one("SELECT 1 AS n FROM jobs WHERE tries = 0 LIMIT 1") && !this.one("SELECT 1 AS n FROM services WHERE due = -1 OR due > 0 AND due <= ?", Date.now())) {
       this.kv.put("last", { day: this.sweep.day, first: this.sweep.first || undefined, putRight: this.sweep.first ? undefined : this.sweep.fixed });
       this.sweep = null;
     }
