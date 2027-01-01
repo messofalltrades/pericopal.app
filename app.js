@@ -176,10 +176,10 @@ async function backlinks(target, collection, path) {
 // The Worker in esv-worker/ keeps a ready-made copy of each service's resources, saves and
 // recommendations (esv-worker/src/lists.js), so a visit takes one request and not a hundred or more.
 // It's only a copy. If it can't be had, the page reads Pericopal's account, the index and people's
-// accounts itself. For now that's what happens unless ?shared is in the address, so the two can be
-// compared on real lists first.
+// accounts itself. ?direct in the address makes it do that, so tools/compare.html can check that both
+// ways show the same lists.
 const WORKER = "https://pericopal-esv.joelwerner10.workers.dev";
-const SHARED = new URLSearchParams(location.search).has("shared");
+const SHARED = !new URLSearchParams(location.search).has("direct");
 const sharedLists = new Map(); // a service -> its list, or null
 function sharedList(base) {
   if (!SHARED || !base) return null;

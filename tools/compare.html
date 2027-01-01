@@ -32,7 +32,7 @@ const readings = colls.map(c => ({ rkey: c.uri.split("/").pop(), m: c.value.name
 // Opens one reading and waits until its rows have stopped changing.
 async function open(rkey, shared) {
   const f = document.createElement("iframe"), began = performance.now();
-  f.src = `/?sample${shared ? "&shared" : ""}#c/${rkey}`;
+  f.src = `/?sample${shared ? "" : "&direct"}#c/${rkey}`;
   document.getElementById("frames").replaceChildren(f);
   const read = () => [...(f.contentDocument?.querySelectorAll("#tabs button, #resources .res") || [])].map(r => r.innerText.replace(/\s+/g, " ").trim());
   let rows = [], still = 0, shown = 0;
