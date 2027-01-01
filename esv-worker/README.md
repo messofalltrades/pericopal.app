@@ -19,6 +19,17 @@ A text more than a day old is still sent while a fresh copy is fetched, and is t
 
 To empty it, add a second migration to `wrangler.jsonc` that deletes the class. Going back to a version without the shelf needs that too.
 
+## The shared lists
+
+`src/lists.js` keeps one ready-made copy of each service's resources, saves and recommendations, so a visit takes a handful of requests and not a hundred or more. It's a copy of public records. People's own accounts stay the truth, and if the copy can't be had the page reads them directly.
+
+- **Listening:** it reads Jetstream, the network's feed of changes, for a moment every 20 seconds while people are on the site and every minute otherwise, from a bookmark, so nothing is missed in between. If it's been away longer than Jetstream's 36 hours, it checks everything again.
+- **A heads-up:** when someone saves or removes something on Pericopal, their page says which record changed (`POST /changed`). The Worker reads that record from their account and never trusts what the page says about it.
+- **Checking:** after 3 am in Detroit it compares the lists with the accounts and the public index: services near today every night, the archive a seventh at a time.
+- **Taking a link off:** if Pericopal's account removes someone else's link on Semble, it leaves the list. The hide list in `community.json` still works as before, on the page.
+
+The Worker's own address shows how many services are ready, when it last heard anything, and how much the last nightly check had to put right (`putRight`), which should be 0 or close to it. If it's deaf for 30 minutes it stops answering, and pages go back to reading the accounts. Another Durable Object, `Lists`, set up by the second migration in `wrangler.jsonc`.
+
 ## Parallel passages
 
 `/parallels/<slug>/` pages ask this Worker at `/p/<slug>` for the reading, and with `?v=` or `?b=`

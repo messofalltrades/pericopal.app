@@ -172,6 +172,36 @@ async function backlinks(target, collection, path) {
   return uris;
 }
 
+// ---- the shared lists ----
+// The Worker in esv-worker/ keeps a ready-made copy of each service's resources, saves and
+// recommendations (esv-worker/src/lists.js), so a visit takes one request and not a hundred or more.
+// It's only a copy. If it can't be had, the page reads Pericopal's account, the index and people's
+// accounts itself. For now that's what happens unless ?shared is in the address, so the two can be
+// compared on real lists first.
+const WORKER = "https://pericopal-esv.joelwerner10.workers.dev";
+const SHARED = new URLSearchParams(location.search).has("shared");
+const sharedLists = new Map(); // a service -> its list, or null
+function sharedList(base) {
+  if (!SHARED || !base) return null;
+  if (!sharedLists.has(base)) sharedLists.set(base, getJson(`${WORKER}/list?service=${encodeURIComponent(base)}`, { signal: AbortSignal.timeout(4000) }).then(got => {
+    for (const c of got.cards) recCache[c.uri] ||= Promise.resolve(c);
+    for (const [did, id] of Object.entries(got.people)) idCache[did] ||= Promise.resolve(id);
+    return got;
+  }).catch(e => { console.warn("The shared list isn't available, so this reads the accounts directly", e); return null; }));
+  return sharedLists.get(base);
+}
+// Says which records this page just changed, so the shared copy is right for everyone else in a
+// moment. The Worker reads them from the account itself. If this is lost, it hears soon anyway.
+let changed = [], tellTimer;
+function tell(uris) {
+  if (!SHARED) return;
+  changed.push(...uris);
+  clearTimeout(tellTimer);
+  tellTimer = setTimeout(() => {
+    while (changed.length) fetch(`${WORKER}/changed`, { method: "POST", body: JSON.stringify(changed.splice(0, 30)), keepalive: true }).catch(e => console.warn(e));
+  }, 300);
+}
+
 // ---- the hide list Joel keeps in community.json ----
 // If it can't be read, other people's additions stay hidden rather than showing unchecked.
 const hiddenPromise = getJson(new URL("community.json", import.meta.url), { cache: "no-cache" }).then(j => ({
@@ -585,6 +615,7 @@ async function create(type, record) {
   const rec = { uri: out.uri, cid: out.cid, value };
   recCache[rec.uri] = Promise.resolve(rec);
   if (me === owner) mapFor(type).set(rec.uri, rec);
+  tell([rec.uri]);
   return rec;
 }
 async function put(type, uri, cid, value) {
@@ -593,6 +624,7 @@ async function put(type, uri, cid, value) {
   const rec = { uri, cid: out.cid, value };
   recCache[uri] = Promise.resolve(rec);
   mapFor(type).set(uri, rec);
+  tell([uri]);
   return rec;
 }
 async function remove(uris) {
@@ -607,6 +639,7 @@ async function remove(uris) {
       delete recCache[u];
       if (me === owner) mapFor(u.split("/")[3]).delete(u);
     }
+    tell(part);
   }
 }
 const strong = r => ({ uri: r.uri, cid: r.cid });
@@ -1083,11 +1116,12 @@ async function toggleRecommend(it, ctx) {
 }
 
 // Everyone else's recommendations for a text: address -> accounts.
-async function loadRecs(logos) {
-  const hidden = await hiddenPromise;
+async function loadRecs(logos, base) {
+  const hidden = await hiddenPromise, got = await sharedList(base);
   const out = new Map();
   if (!hidden) return out;
-  const recs = await Promise.allSettled((await backlinks(logos, CONN, ".target")).map(async u => ({ did: u.split("/")[2], v: (await getRecord(u)).value })));
+  const recs = got ? got.recs.map(x => ({ status: "fulfilled", value: { did: x.did, v: { connectionType: RECOMMEND, source: x.source, target: x.target } } }))
+    : await Promise.allSettled((await backlinks(logos, CONN, ".target")).map(async u => ({ did: u.split("/")[2], v: (await getRecord(u)).value })));
   for (const r of recs) {
     if (r.status !== "fulfilled" || r.value.v?.connectionType !== RECOMMEND || r.value.v.target !== logos) continue;
     const key = urlKey(r.value.v.source);
@@ -1103,8 +1137,10 @@ const settled = async list => (await Promise.allSettled(list)).filter(x => x.sta
 const didOf = uri => uri.split("/")[2];
 async function loadUses(pack) {
   const { base } = pack;
-  const hidden = await hiddenPromise, sermons = new Map();
+  const hidden = await hiddenPromise, sermons = new Map(), got = await sharedList(base);
   if (!hidden) return null;
+  if (got) return got.sermons.filter(s => didOf(s.uri) !== DID && !hidden.accounts.has(didOf(s.uri)))
+    .map(s => ({ did: didOf(s.uri), text: asSermon(s).text, keys: new Set(s.urls.filter(Boolean).map(urlKey)) }));
   const cards = (await backlinks(collUrl(rkeyOf(pack.rec.uri)), CARD, ".content.url"))
     .filter(u => didOf(u) !== DID && !hidden.accounts.has(didOf(u)));
   await settled(cards.slice(0, 100).map(async u => {
@@ -1397,6 +1433,12 @@ let detailToken = 0;
 // their own account, not the index, so it shows and disappears at once.
 async function fetchLinks(collUri) {
   let uris, indexOk = true;
+  const got = await sharedList(serviceBase((await loadColls()).find(r => r.uri === collUri)?.value?.name));
+  if (got?.links[collUri]) {
+    const hidden = await hiddenPromise;
+    await namedPromise;
+    return { links: got.links[collUri].map(l => ({ uri: l.uri, did: didOf(l.uri), v: l.value })).filter(l => l.did === DID || (hidden && !hidden.accounts.has(l.did))), indexOk: !!hidden, hidden };
+  }
   try { uris = await backlinks(collUri, LINK, ".collection.uri"); }
   catch (e) {
     console.warn("Backlink index unavailable, showing Pericopal's own links only", e);
@@ -1790,7 +1832,7 @@ function section(title, nodes) {
 // of the texts people are using, within Crossway's limits. Here, a passage stays in memory while its
 // service is open. Crossway's terms bar AI systems from reading the
 // text, so anyone checking this page with one should add ?sample to the address.
-const ESV_URL = "https://pericopal-esv.joelwerner10.workers.dev"; // the Worker in esv-worker/
+const ESV_URL = WORKER;
 const useSample = !ESV_URL || new URLSearchParams(location.search).has("sample");
 let passages = { base: null, got: new Map() };
 function loadPassage(reading, base) {
@@ -2049,7 +2091,7 @@ async function showService(pack, rkey, keep) {
   const credit = () => texts.get(myReading()?.uri) || null;
   async function recsFor(t) {
     if (!t.logos) return new Map();
-    try { return t.recs ||= await loadRecs(t.logos); }
+    try { return t.recs ||= await loadRecs(t.logos, base); }
     catch (e) { console.warn("Recommendations can't be loaded right now", e); return new Map(); }
   }
   async function loadCredit() {

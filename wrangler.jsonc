@@ -9,16 +9,22 @@
   // Settings made in the Cloudflare dashboard stay as they are when this is deployed again.
   // The key is the secret ESV_API_KEY. It is set there and never written in this repository.
   "keep_vars": true,
-  // The shelf that keeps the texts people are using (esv-worker/src/shelf.js). The migration tells
-  // Cloudflare to make it the first time. Never change or remove that line once it's been deployed.
-  "durable_objects": { "bindings": [{ "name": "SHELF", "class_name": "Shelf" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shelf"] }],
+  // The shelf that keeps the texts people are using (esv-worker/src/shelf.js), and the shared lists of
+  // resources (esv-worker/src/lists.js). The migrations tell Cloudflare to make each one the first
+  // time. Never change or remove those lines once they've been deployed.
+  "durable_objects": { "bindings": [{ "name": "SHELF", "class_name": "Shelf" }, { "name": "LISTS", "class_name": "Lists" }] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Shelf"] },
+    { "tag": "v2", "new_sqlite_classes": ["Lists"] }
+  ],
   // For texts people type into First impressions: 10 a minute for one person, 30 for everyone.
   "ratelimits": [
     { "name": "TYPED", "namespace_id": "3701", "simple": { "limit": 10, "period": 60 } },
     { "name": "TYPED_ALL", "namespace_id": "3702", "simple": { "limit": 30, "period": 60 } },
     // For the parallel-passages pages.
     { "name": "PARA", "namespace_id": "3703", "simple": { "limit": 30, "period": 60 } },
-    { "name": "PARA_ALL", "namespace_id": "3704", "simple": { "limit": 50, "period": 60 } }
+    { "name": "PARA_ALL", "namespace_id": "3704", "simple": { "limit": 50, "period": 60 } },
+    // For a page's heads-up that something was saved or removed.
+    { "name": "TELL", "namespace_id": "3705", "simple": { "limit": 40, "period": 60 } }
   ]
 }

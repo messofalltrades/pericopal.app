@@ -6,12 +6,16 @@
 //   GET /text?q=Romans+8:28-39   ->  the same, for a typed reference
 //   GET /p/luke-2-40-52          ->  that reading verse by verse, for its parallel-passages page
 //   GET /p/luke-2-40-52?v=0      ->  the passages linked to its first verse (?b=18 for one book)
-//   GET /                        ->  whether the key works and how full the shelf is, without any Bible text
+//   GET /list?service=2027-01-17+Epiphany+2  ->  that service's resources, saves and recommendations
+//   POST /changed                ->  a page's heads-up that records changed: ["at://...", ...]
+//   GET /                        ->  whether the key works, how full the shelf is, and how the lists are
+//                                    doing, without any Bible text
 // The readings people are using are kept on a shelf (shelf.js), within Crossway's limits. Nothing else
 // is stored, and nothing about who asked. Crossway's terms: https://api.esv.org/
 
 import { askCrossway, readAnswer, toQuery } from "./crossway.js";
 export { Shelf } from "./shelf.js";
+export { Lists } from "./lists.js";
 
 const SITE = "https://pericopal.app";
 const RECORDS = "https://brittlegill.us-west.host.bsky.network/xrpc/com.atproto.repo.getRecord" +
@@ -25,12 +29,32 @@ export default {
       "Access-Control-Allow-Origin": SITE, "Cache-Control": "no-store", "Vary": "Origin", "X-Content-Type-Options": "nosniff"
     } });
     try {
+      // The shared lists (lists.js). If they can't help, the page reads people's accounts itself.
+      if (pathname === "/list" || pathname === "/changed") {
+        if (request.headers.get("Origin") !== SITE) return say(403, { error: "This serves pericopal.app only." });
+        const lists = env.LISTS?.getByName("all", { locationHint: "enam" });
+        if (!lists) return say(503, { error: "The shared lists aren't set up." });
+        if (pathname === "/list") {
+          const made = await lists.list((searchParams.get("service") || "").slice(0, 200));
+          if (!made) return say(503, { error: "That list isn't ready." });
+          const sent = say(200, null);
+          return new Response(made, { headers: sent.headers });
+        }
+        if (request.method !== "POST") return say(405, { error: "Only POST is supported." });
+        const who = request.headers.get("CF-Connecting-IP") || "unknown";
+        if (!env.TELL || !(await env.TELL.limit({ key: who })).success) return say(429, { error: "Too many requests." });
+        const uris = Number(request.headers.get("Content-Length")) > 2e4 ? null : await request.json().catch(() => null);
+        if (!Array.isArray(uris) || !uris.every(u => typeof u === "string")) return say(400, { error: "Send a list of addresses." });
+        await lists.changed(uris);
+        return say(200, { ok: true });
+      }
       if (request.method !== "GET") return say(405, { error: "Only GET is supported." });
       if (!env.ESV_API_KEY) return say(503, { error: "The ESV key hasn't been added yet." });
       if (pathname === "/") {
         const r = await askCrossway("John 11:35", env.ESV_API_KEY);
         const kept = await shelfOf(env)?.count().catch(() => null);
-        return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
+        return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working",
+          lists: await env.LISTS?.getByName("all", { locationHint: "enam" }).count().catch(() => "not working") || "not set up" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
       }
       if (request.headers.get("Origin") !== SITE) return say(403, { error: "This serves pericopal.app only." });
       if (pathname === "/text") {
