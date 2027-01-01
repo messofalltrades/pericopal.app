@@ -19,6 +19,11 @@
 import { askCrossway, askPassages, bookOf, readAnswer, refOf, toQuery } from "./crossway.js";
 export { Shelf } from "./shelf.js";
 export { Lists } from "./lists.js";
+// TEMPORARY, for step 3: whether requests from one object wait for each other. Nothing here asks Crossway.
+import { WorkerEntrypoint } from "cloudflare:workers";
+export class Apart extends WorkerEntrypoint {
+  async slow() { const r = await fetch("https://httpbin.org/delay/4"); await r.text(); return r.status; }
+}
 
 const SITE = "https://pericopal.app";
 const RECORDS = "https://brittlegill.us-west.host.bsky.network/xrpc/com.atproto.repo.getRecord" +
@@ -58,6 +63,12 @@ export default {
         const kept = await shelfOf(env)?.count().catch(() => null);
         return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working",
           lists: await env.LISTS?.getByName("all", { locationHint: "enam" }).count().catch(() => "not working") || "not set up" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
+      }
+      const way = pathname.match(/^\/try\/(direct|apart)$/)?.[1]; // TEMPORARY
+      if (way) {
+        if (!(await env.TYPED.limit({ key: "try" })).success) return say(429, { error: "Too many requests." });
+        const began = Date.now();
+        return say(200, { way, took: await Promise.all(Array.from({ length: 12 }, () => shelfOf(env).slow(way).then(x => [x, Date.now() - began], e => [String(e), Date.now() - began]))) });
       }
       const checked = pathname.match(/^\/check\/([a-z0-9-]{3,80})$/)?.[1];
       if (checked) {

@@ -67,6 +67,10 @@ export class Shelf extends DurableObject {
     this.coming = new Set(); // linked passages on their way, for the same reason
     this.tried = 0;
   }
+  async slow(way) { // TEMPORARY
+    if (way === "apart") return this.ctx.exports.Apart.slow();
+    const r = await fetch("https://httpbin.org/delay/4"); await r.text(); return r.status;
+  }
   all() {
     return this.sql.exec("SELECT q, books, got, used, upcoming FROM texts").toArray().map(x => ({ ...x, books: JSON.parse(x.books) }));
   }
