@@ -57,6 +57,14 @@ export default {
         return r.ok ? say(200, { ok: "The ESV key works.", typed: !!(env.TYPED && env.TYPED_ALL), shelf: kept || "not working",
           lists: await env.LISTS?.getByName("all", { locationHint: "enam" }).count().catch(() => "not working") || "not set up" }) : say(502, { error: `Crossway answered ${r.status}. Check the key.` });
       }
+      // TEMPORARY, for step 2 of the plan: how Crossway handles a whole page's passages in one request.
+      // It gives times and counts, and verse numbers that came back wrong, never the words.
+      const tried = pathname.match(/^\/try\/(full|plain|short)\/([a-z0-9-]{3,80})$/);
+      if (tried) {
+        if (!env.TYPED || !(await env.TYPED.limit({ key: "try" })).success) return say(429, { error: "Too many requests." });
+        const { ok, data } = await pageData(tried[2]);
+        return ok ? say(200, await tryWhole(data, tried[1], env.ESV_API_KEY)) : say(404, { error: "No such reading." });
+      }
       const checked = pathname.match(/^\/check\/([a-z0-9-]{3,80})$/)?.[1];
       if (checked) {
         const { ok, data } = await pageData(checked), got = ok && await keptReading(checked, data, shelfOf(env));
@@ -191,6 +199,33 @@ async function parallels(data, query, key, say) {
     return { a, z, text: (got.passages?.[at >= 0 ? at : i] || "").trim() };
   });
   return say(200, { passages, omitted });
+}
+
+// TEMPORARY, with /try above.
+const SHORT = "Gen|Ex|Lev|Num|Deut|Josh|Judg|Ruth|1 Sam|2 Sam|1 Kings|2 Kings|1 Chron|2 Chron|Ezra|Neh|Est|Job|Ps|Prov|Eccles|Song|Isa|Jer|Lam|Ezek|Dan|Hos|Joel|Amos|Obad|Jonah|Mic|Nah|Hab|Zeph|Hag|Zech|Mal|Matt|Mark|Luke|John|Acts|Rom|1 Cor|2 Cor|Gal|Eph|Phil|Col|1 Thess|2 Thess|1 Tim|2 Tim|Titus|Philem|Heb|James|1 Pet|2 Pet|1 John|2 John|3 John|Jude|Rev".split("|");
+async function tryWhole(data, way, key) {
+  const count = new Map(), take = new Map(), book = id => Math.floor(id / 1000000) - 1;
+  let total = data.v.length;
+  for (const id of data.v) count.set(book(id), (count.get(book(id)) || 0) + 1);
+  for (const [, o, a, z, n] of data.l) {
+    if (take.has(`${a}-${z}`) || total + n > 500 || (count.get(o) || 0) + n > data.half[o]) continue;
+    total += n; count.set(o, (count.get(o) || 0) + n); take.set(`${a}-${z}`, [a, z, n]);
+  }
+  const asked = [...take.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const q = asked.map(([a, z]) => way === "short" ? refOf(a, z).replace(BOOKS[book(a)], SHORT[book(a)]) : refOf(a, z)).join(";");
+  const params = new URLSearchParams({ "include-passage-references": "false", "include-headings": "false", "include-footnotes": "false",
+    "include-verse-numbers": "true", "include-first-verse-numbers": "true", "include-short-copyright": "false", "indent-paragraphs": "0",
+    "indent-poetry": "true", "indent-poetry-lines": "4", "indent-declares": "8", "indent-psalm-doxology": "4", "line-length": "0" });
+  const address = `https://api.esv.org/v3/passage/text/?${params}&q=` + (way === "full" ? encodeURIComponent(q) : q.replace(/ /g, "+"));
+  const began = Date.now(), r = await fetch(address, { headers: { Authorization: `Token ${key}` } }), first = Date.now() - began;
+  const raw = await r.text(), ms = Date.now() - began, out = { way, status: r.status, address: address.length, asked: asked.length, verses: total - data.v.length, first, ms, size: raw.length };
+  if (!r.ok) return { ...out, type: r.headers.get("Content-Type"), server: r.headers.get("Server") };
+  const got = JSON.parse(raw), marks = (got.passages || []).map(t => (t.match(/\[\d+(?::\d+)?\]/g) || []).length);
+  const same = (got.parsed || []).map(([s, e], i) => asked[i] && s === asked[i][0] && e === asked[i][1]);
+  const where = new Set((got.parsed || []).map(([s, e]) => `${s}-${e}`));
+  return { ...out, passages: got.passages?.length, parsed: got.parsed?.length, inOrder: same.filter(Boolean).length,
+    notFound: asked.filter(([a, z]) => !where.has(`${a}-${z}`)).map(([a, z]) => `${a}-${z}`).slice(0, 20),
+    empty: marks.filter(n => !n).length, otherCount: asked.filter(([, , n], i) => marks[i] !== n).map(([a, z, n]) => `${a}-${z}`).slice(0, 20) };
 }
 
 const BOOKS = "Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|Job|Psalm|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation".split("|");
