@@ -333,13 +333,14 @@ function tidyHandle(v) {
 // this calls it a failure after five seconds, so the page goes there itself and keeps waiting.
 const SLOW = 20000;
 async function leaveFor(dialogId, input, options) {
-  const d = $(dialogId), stop = new AbortController();
+  const d = $(dialogId), stop = new AbortController(), hash = add?.link ? addAddress() : location.hash;
   let going = false;
   const shut = () => { stop.abort(); if (going) window.stop(); };
   d.addEventListener("close", shut, { once: true });
   try {
-    const url = await (await oauth()).authorize(input, { ...options, signal: stop.signal, state: JSON.stringify({ hash: location.hash }) });
+    const url = await (await oauth()).authorize(input, { ...options, signal: stop.signal, state: JSON.stringify({ hash }) });
     if (stop.signal.aborted) return "closed"; // they changed their mind while it was being looked up
+    if (add?.link) history.replaceState(null, "", hash); // the Back button brings it back too
     going = true;
     location.assign(url.href);
     // Nothing below runs unless they come back with the Back button, close the box, or it's very slow.
@@ -544,7 +545,7 @@ function wasNew() {
 
 const HASH = /^#(c\/[a-z0-9]+|s\/[a-z0-9]+|mine|upcoming|past)$/i;
 function hashFrom(state) {
-  try { const h = JSON.parse(state).hash; return HASH.test(h) || ADDRESS.test(h) ? h : ""; } catch (e) { return ""; }
+  try { const h = JSON.parse(state).hash; return HASH.test(h) || ADDRESS.test(h) || ADD_LINK.test(h) ? h : ""; } catch (e) { return ""; }
 }
 
 // Must run before the page reads the hash: the answer from the sign-in page arrives there.
@@ -1192,16 +1193,160 @@ function savedBy(it, ctx, fans) {
 }
 
 // ---- adding a link to a reading's open collection ----
-let adding = null, titleFor = "";
+// One sheet, opened two ways. The Add button opens it empty, on the reading they're looking at. An
+// address made for it opens it filled in:
+//   pericopal.app/#add?url=…             goes on the text they've marked for their next sermon
+//   pericopal.app/#add/[reading]?url=…   goes on that reading ("&title=…" is optional in both)
+// Anyone can make one of those, so opening one never saves anything: they see the whole address, and
+// nothing happens until they tap Add. The page behind shows whichever reading is chosen.
+const ADD_LINK = /^#add(?:\/([a-z0-9]+))?\?(.+)$/i;
+let add = null; // { link, rkey, ctx, from, card, packs, pack, readings, x, listed, done }
+const STILL = "Still signing you in. Try again in a moment.";
+const justAdded = new Set(); // shown at the top of the list for the rest of the visit
+
+// A link that was pasted in whole, without being encoded, still counts, even with "&" and "#" in it.
+function readAddLink(hash) {
+  const [, rkey, q] = hash.match(ADD_LINK), raw = q.match(/^url=(https?:\/\/.+)$/i)?.[1], p = new URLSearchParams(q);
+  return { rkey: rkey || null, url: (raw || p.get("url") || "").trim(), title: raw ? "" : (p.get("title") || "").replace(/\s+/g, " ").trim().slice(0, 300) };
+}
+// The same address again, with any changes they made, for coming back to after signing in.
+const addAddress = () => `#add${add.x ? `/${add.x.rkey}` : ""}?${new URLSearchParams({ url: $("addUrl").value.trim(), title: $("addName").value.trim() })}`;
+
 function askAdd(ctx) {
   if (!me) return askSignIn("Sign in to add a link for others preaching this text.");
-  adding = ctx;
-  titleFor = "";
-  $("addSay").textContent = `Everyone preaching ${ctx.title} will see it, with your name${ctx.base ? ", and it's saved to your sermon" : ""}. Please leave out anything personal or pastorally sensitive.`;
-  $("addUrl").value = ""; $("addName").value = ""; $("addErr").textContent = "";
-  $("addNameWrap").hidden = true;
-  $("addDialog").showModal();
+  openAdd(ctx.base ? { rkey: ctx.rkey } : { ctx }); // a collection outside any service has no other readings
 }
+function openAddLink(hash) {
+  const { rkey, url, title } = readAddLink(hash);
+  history.replaceState(null, "", location.pathname + location.search);
+  showDefault();
+  openAdd({ link: true, rkey, card: true }, url, title);
+}
+function openAdd(how, url = "", title = "") {
+  const d = $("addDialog");
+  add = { link: false, rkey: null, ctx: null, card: false, packs: null, pack: null, readings: [], x: null, listed: null, done: false, ...how,
+    from: !how.link && held ? { ...held, hash: location.hash, y: scrollY } : null };
+  titleFor = "";
+  d.style.marginBottom = d.style.maxHeight = "";
+  $("addUrl").value = url; $("addName").value = title; $("addErr").textContent = "";
+  $("addNameWrap").hidden = !title;
+  if (add.card && !readAddress()) {
+    add.card = false;
+    $("addErr").textContent = "That link didn't come through. Paste it here.";
+  }
+  drawAdd();
+  if (!d.open) d.showModal();
+  d.querySelector(".sheetbody").scrollTop = 0;
+  $("addTitle").focus(); // not the address: on a phone the keyboard would cover the sheet
+  if (title) titleFor = readAddress(); else if (url) fillTitle();
+  placeAdd();
+}
+
+// Which reading it goes on: the one asked for, or the text they've marked for their next sermon. The
+// ribbon they tapped counts before one that came on from saving, as it does for the page's own start.
+// With no text marked, they're asked.
+async function placeAdd() {
+  const a = add;
+  if (a.ctx || a.x || (a.link && accountState !== "in")) { drawAdd(); return; } // signing in or out calls this again
+  try {
+    const packs = await loadPacks(), ahead = packs.filter(p => isAhead(p.date)), colls = await loadColls();
+    if (add !== a || a.x) return;
+    const asked = a.rkey && colls.find(r => rkeyOf(r.uri) === a.rkey && READING_NAME.test(r.value?.name || ""));
+    const mine = ahead.find(p => sermonFor(p.base)?.tapped) || ahead.find(p => sermonFor(p.base)?.text);
+    const pack = (asked && packs.find(p => p.base === serviceBase(asked.value.name))) || mine || ahead.find(p => isSunday(p.date)) || ahead[0] || packs[packs.length - 1];
+    if (!pack) throw new Error("No services");
+    a.packs = ahead.includes(pack) ? ahead : [pack, ...ahead];
+    await openDay(pack, asked ? a.rkey : null);
+  } catch (e) {
+    if (add !== a) return;
+    console.error(e);
+    $("addErr").textContent = "The readings didn't load. Close this and try again.";
+  }
+}
+async function openDay(pack, rkey) {
+  const a = add, readings = (await readingsOf(pack.base)).filter(x => x.open);
+  if (add !== a) return;
+  const text = sermonFor(pack.base)?.text;
+  Object.assign(a, { pack, readings, x: null, listed: null });
+  const x = readings.find(x => x.rkey === rkey) || readings.find(x => x.ref === text);
+  if (x) chooseReading(x); else { drawAdd(); lookAt(rkeyOf(pack.rec.uri)); }
+}
+function chooseReading(x) {
+  add.x = x;
+  add.listed = null;
+  drawAdd();
+  lookAt(x.rkey);
+  checkListed();
+}
+// The page behind turns to the reading, and lines up so its name shows above the sheet.
+function lookAt(rkey) {
+  const { link, from, pack } = add;
+  // My resources is the same whichever reading is open, so adding from there stays there.
+  if (!link && (held?.rkey === rkey || (from?.tab === 1 && from.base === pack.base))) return;
+  history.replaceState(null, "", `#c/${rkey}`);
+  openCollection(rkey, true).then(() => {
+    const top = $("serviceBody").getBoundingClientRect().top + scrollY - 8;
+    if (add && !$("serviceBody").hidden) window.scrollTo(0, innerHeight - $("addDialog").offsetHeight > top + 170 ? 0 : top);
+  });
+}
+// If the link is there already, the sheet offers to save it instead.
+async function checkListed() {
+  const a = add, x = a.x, url = readAddress();
+  if (!x || !url) return;
+  try {
+    const { items } = await loadItems(x.uri);
+    if (add !== a || a.x !== x || readAddress() !== url) return;
+    a.listed = items.find(it => !it.sub && markKey(it) === urlKey(url)) || null;
+    drawAdd();
+  } catch (e) { console.warn(e); } // it's checked again when they tap Add
+}
+
+function drawAdd() {
+  const a = add, x = a.x, s = a.pack && sermonFor(a.pack.base), out = a.link && !me, kept = !!(a.listed && s && savedLinks(s, readAddress()).length);
+  $("addTitle").textContent = a.listed ? "This one's already here" : a.link ? "Add this to Pericopal?" : "Add a resource";
+  $("addCard").hidden = !a.card;
+  $("addFields").hidden = a.card;
+  $("addCardTitle").textContent = $("addName").value.trim() || "Looking up the title…";
+  $("addCardUrl").textContent = readAddress() || "";
+
+  $("addPlace").hidden = out || !a.pack;
+  if (!$("addPlace").hidden) {
+    $("addRef").textContent = x ? x.ref : "Which reading is it for?";
+    $("addMine").hidden = !x || x.ref !== s?.text;
+    $("addDay").replaceChildren(...a.packs.map(p => {
+      const o = el("option", null, `${noon(p.date).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric" })}, ${dayOf(p.base)}`);
+      o.value = p.base;
+      return o;
+    }));
+    $("addDay").value = a.pack.base;
+    const box = $("addReadings"), at = [...box.children].indexOf(document.activeElement);
+    box.replaceChildren(...a.readings.map(r => {
+      const b = el("button", null, r.alt ? `${SHORT[r.code]} (alt)` : SHORT[r.code]), mine = r.ref === s?.text;
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(r === x));
+      b.setAttribute("aria-label", `${r.label}${r.alt ? ", alternate" : ""}: ${r.ref}${mine ? ", your text" : ""}`);
+      if (mine) b.insertAdjacentHTML("beforeend", RIBBON);
+      b.addEventListener("click", () => { $("addErr").textContent = ""; if (add?.x !== r && !$("addGo").hasAttribute("aria-busy")) chooseReading(r); });
+      return b;
+    }));
+    if (at >= 0) box.children[at]?.focus({ preventScroll: true });
+  }
+
+  const ref = x?.ref || a.ctx?.title, whole = () => el("span", "whole", ref);
+  const care = " Please leave out anything personal or pastorally sensitive.";
+  $("addSay").replaceChildren(...(out ? [accountState === "wait" ? "Loading your account…" : accountState === "error" ? "Your account didn't load, so this can't be added yet."
+      : "Sign in to add it. This link will still be here when you come back."]
+    : a.listed ? ["It's in the resources for ", whole(), kept ? ", and it's saved to your sermon." : ". You can still save it to your sermon."]
+    : !ref ? [`Everyone preaching that reading will see it, with your name.${care}`]
+    : ["Everyone preaching ", whole(), " will see it, with your name", ...(a.ctx ? [`.${care}`] : s ? [`, and it's saved to your sermon.${care}`]
+      : [". It's also saved to My sermons, with ", whole(), ` marked as your text.${care}`])]));
+  const go = $("addGo");
+  a.go = out ? (accountState === "error" ? "Try again" : accountState === "wait" ? "Add" : "Sign in") : kept ? "Done" : a.listed ? "Save to my sermon" : "Add";
+  if (!go.hasAttribute("aria-busy")) go.textContent = a.go;
+  $("addHold").hidden = !a.link || out || kept;
+  $("addHold").textContent = `Nothing is saved until you tap ${a.listed ? "the button" : a.go}.`;
+}
+
 function readAddress() {
   let v = $("addUrl").value.trim();
   if (v && !/^[a-z][a-z0-9+.-]*:/i.test(v)) v = `https://${v}`;
@@ -1216,45 +1361,126 @@ function lookUp(url) {
   lookups[url].catch(() => { delete lookups[url]; });
   return lookups[url];
 }
+let titleFor = "";
 async function fillTitle() {
   const url = readAddress();
-  if (!url || url === titleFor || !$("addDialog").open || $("addGo").hasAttribute("aria-busy")) return;
+  if (!url || url === titleFor || !add || $("addGo").hasAttribute("aria-busy")) return;
   titleFor = url;
   const before = $("addName").value;
   $("addNameWrap").hidden = false;
   $("addName").placeholder = "Looking up the title…";
   let title = "";
   try { title = (await lookUp(url)).title || ""; } catch (e) { console.warn(e); }
-  if (titleFor !== url) return;
+  if (titleFor !== url || !add) return;
   $("addName").placeholder = title ? "" : "Type a title";
   if ($("addName").value === before) $("addName").value = title;
+  if (!$("addName").value.trim()) add.card = false; // they'll need to type one
+  drawAdd();
 }
 // While they're still in the box, not as they leave it: the title field opening just then would
-// move the Add button out from under their finger.
+// move the Add button out from under their finger. A link pasted whole folds away into its title.
 let fillTimer;
 $("addUrl").addEventListener("input", e => {
   clearTimeout(fillTimer);
-  fillTimer = setTimeout(fillTitle, e.inputType === "insertFromPaste" ? 0 : 600);
+  if (add.listed) { add.listed = null; drawAdd(); }
+  const pasted = e.inputType === "insertFromPaste" && readAddress();
+  fillTimer = setTimeout(() => { fillTitle(); checkListed(); }, pasted ? 0 : 600);
+  if (!pasted) return;
+  add.card = true;
+  if (titleFor !== pasted) $("addName").value = "";
+  drawAdd();
+  $("addGo").focus({ preventScroll: true });
 });
+$("addEdit").addEventListener("click", () => {
+  add.card = false;
+  $("addNameWrap").hidden = false;
+  drawAdd();
+  $("addName").focus();
+});
+$("addDay").addEventListener("change", () => {
+  $("addErr").textContent = "";
+  openDay(add.packs.find(p => p.base === $("addDay").value), null).catch(e => { console.error(e); $("addErr").textContent = "The readings didn't load. Please try again."; });
+});
+// Closed without adding: the page goes back to where it was.
+$("addDialog").addEventListener("close", () => {
+  if ($("addDialog").open || !add) return; // another link opened it again
+  const { done, from } = add;
+  add = null;
+  clearTimeout(fillTimer);
+  if (done || !from || held?.rkey === from.rkey) return;
+  const { hash, y, ...was } = from;
+  held = was; // so it opens on the same tab
+  history.replaceState(null, "", hash || location.pathname + location.search);
+  openCollection(was.rkey, true).then(() => {
+    // The list is still loading, so the page may be too short to go back that far yet.
+    const ear = new AbortController(), until = Date.now() + 2000;
+    for (const kind of ["pointerdown", "wheel", "keydown"]) addEventListener(kind, () => ear.abort(), { signal: ear.signal });
+    const back = () => {
+      if (ear.signal.aborted) return;
+      window.scrollTo(0, y);
+      if (Math.abs(scrollY - y) < 2 || Date.now() > until || add) ear.abort(); else requestAnimationFrame(back);
+    };
+    back();
+  });
+});
+// A phone's keyboard covers the page without resizing it, so the sheet sits on top of it.
+if (window.visualViewport) {
+  const vv = window.visualViewport, lift = () => {
+    if (!add || vv.scale > 1.01) return;
+    const d = $("addDialog"), under = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+    d.style.marginBottom = under > 80 ? `${under}px` : "";
+    d.style.maxHeight = under > 80 ? `${Math.round(vv.height) - 8}px` : "";
+  };
+  for (const kind of ["resize", "scroll"]) vv.addEventListener(kind, lift);
+}
 
-onSubmit("addDialog", "addGo", "Adding…", async () => {
-  const ctx = adding, url = readAddress();
-  if (!url) return fail("addErr", "addUrl", "Paste a full web address, such as https://example.com/article.");
+onSubmit("addDialog", "addGo", () => me ? (add.listed ? "Saving…" : "Adding…") : "One moment…", async () => {
+  const a = add, url = readAddress(), over = text => {
+    a.done = true;
+    $("addDialog").close();
+    if (text) toast(text);
+    redraw("add");
+  };
+  if (!me) {
+    if (framed) return fail("addErr", null, "Open Pericopal in its own tab to sign in.");
+    if (accountState === "wait") return fail("addErr", null, STILL);
+    if (accountState === "error") return void signedIn(session);
+    return askSignIn("Sign in to add this link. It will still be here when you come back.");
+  }
+  if (a.go === "Done") return over();
+  if (!url) { a.card = false; drawAdd(); return fail("addErr", "addUrl", "Paste a full web address, such as https://example.com/article."); }
+  if (!a.x && !a.ctx) return fail("addErr", null, a.pack ? "Pick a reading first." : "The readings are still loading. Try again in a moment.");
+  const ctx = a.ctx || { base: a.pack.base, rkey: a.x.rkey, uri: a.x.uri, title: a.x.ref, ref: a.x.ref };
   const key = urlKey(url);
-  if ((await ctx.keys()).has(key)) return fail("addErr", "addUrl", !ctx.base ? "That link is already in the list."
-    : `That link is already in Resources for ${ctx.title}. Tap + beside it to save it.`);
+  // Signed out part way: a link waits for them to sign in again, and the button's own sheet closes as before.
+  const lost = e => { if (!e.told) return false; if (a.link) drawAdd(); else $("addDialog").close(); return true; };
+  if (a.listed) {
+    try {
+      await inLine(async () => {
+        const sermon = await ensureSermon(ctx);
+        await saveTo(sermon, a.listed);
+        over(`Saved to your sermon for ${sermon.day}.`);
+      });
+    } catch (e) { console.error(e); if (!lost(e)) fail("addErr", null, "That didn't save. Please try again."); }
+    return;
+  }
+  if (a.ctx ? (await ctx.keys()).has(key) : (await loadItems(ctx.uri)).items.some(it => !it.sub && markKey(it) === key)) {
+    if (a.ctx) return fail("addErr", null, "That link is already in the list.");
+    return checkListed();
+  }
   const hidden = await hiddenPromise;
-  if (hidden?.links.has(key)) return fail("addErr", "addUrl", "That link can't be added here.");
+  if (hidden?.links.has(key)) return fail("addErr", null, "That link can't be added here.");
   await me.cardsReady();
   let meta = {};
   try { meta = await lookUp(url); } catch (e) {}
   const title = $("addName").value.replace(/\s+/g, " ").trim() || meta.title;
-  if (!title) { $("addNameWrap").hidden = false; return fail("addErr", "addName", "Add a title so people know what it is."); }
+  if (!title) { a.card = false; $("addNameWrap").hidden = false; drawAdd(); return fail("addErr", "addName", "Add a title so people know what it is."); }
   meta = { ...meta, title };
   let note = "Added.";
   try {
     await inLine(async () => {
     await addToCollection(await getRecord(ctx.uri), url, meta);
+    justAdded.add(key);
     if (ctx.base) {
       try {
         const sermon = await ensureSermon(ctx);
@@ -1269,12 +1495,11 @@ onSubmit("addDialog", "addGo", "Adding…", async () => {
     });
   } catch (e) {
     console.error(e);
-    if (e.told) { $("addDialog").close(); return; }
+    if (lost(e)) return;
     return fail("addErr", null, "That didn't save. Please try again.");
   }
-  $("addDialog").close();
-  toast(note);
-  redraw("add");
+  over(note);
+  if (a.link || (a.from && held?.rkey !== a.from.rkey)) document.querySelector(".tabrow").scrollIntoView(); // where the link now is
 });
 
 // The person's link comes off the reading, and out of their Semble library if nothing else uses it.
@@ -2261,8 +2486,7 @@ async function showService(pack, rkey, keep) {
     // sermon, so from there it goes with that sermon's text, whichever reading is open.
     const to = held.tab === 1 && myReading() || r;
     $("addBtn").hidden = !to.open;
-    $("addBtn").onclick = () => askAdd(to === r ? ctx : { ...ctx, rkey: to.rkey, uri: to.uri, title: to.ref, ref: to.ref,
-      keys: () => loadItems(to.uri).then(got => new Set(got.items.map(markKey)), e => { console.warn(e); return new Set(); }) });
+    $("addBtn").onclick = () => askAdd({ base, rkey: to.rkey });
     body.textContent = "";
     const first = impressions.forReading(r, base);
     if (held.tab === 1) { mineHere(body, mine); return; }
@@ -2348,6 +2572,7 @@ async function showService(pack, rkey, keep) {
       if (!still()) return;
       got.extra = soon || [];
       mineCtx.order = popularOrder([...got.list, ...got.extra], mineCtx);
+      for (const key of justAdded) mineCtx.order.delete(key); // one they just added goes first
       loaded = got;
       keepFocus(draw);
       loadBeside();
@@ -2664,7 +2889,8 @@ const sampleRaw = ref => sampleVerses(ref).map((n, i) => `${i && i % 4 === 0 ? "
 function route() {
   const h = location.hash;
   let m;
-  if (ADDRESS.test(h)) { renderOpen = null; impressions.show(h, ++detailToken); }
+  if (ADD_LINK.test(h)) openAddLink(h);
+  else if (ADDRESS.test(h)) { renderOpen = null; impressions.show(h, ++detailToken); }
   else if ((m = h.match(/^#c\/([a-z0-9]+)$/i))) openCollection(m[1]);
   else if ((m = h.match(/^#s\/([a-z0-9]+)$/i))) showSermon(m[1]);
   else if (h === "#mine") showMine();
@@ -2674,6 +2900,10 @@ function route() {
 // Someone signed in or out: redraw the page they're on, in place.
 function refresh() {
   impressions.account();
+  if (add?.link) { // it was waiting for them to sign in
+    if ($("addErr").textContent === STILL) $("addErr").textContent = "";
+    placeAdd();
+  }
   // Someone answering questions isn't interrupted; the posting page needs to know who's here.
   if (ADDRESS.test(location.hash) && !location.hash.endsWith("/post")) return;
   const m = location.hash.match(/^#c\/([a-z0-9]+)$/i);
@@ -2694,6 +2924,7 @@ document.addEventListener("click", e => { if (!menu.hidden && !e.target.closest(
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { openMenu(false); menuBtn.focus(); } });
 
 addEventListener("hashchange", () => {
+  if (add) add.done = true; // they've gone somewhere else, so closing the sheet doesn't bring them back
   document.querySelectorAll("dialog[open]").forEach(d => d.close());
   $("toast").textContent = "";
   openMenu(false);

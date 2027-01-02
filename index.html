@@ -126,7 +126,7 @@
            color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
   .nav a:hover { color: var(--blue); }
   .nav a[aria-current] { color: var(--blue); font-weight: 700; border-bottom-color: var(--gold); }
-  .nav a:focus-visible, #menu a:focus-visible, #darkSwitch:focus-visible, .hidbtn:focus-visible, .res a:focus-visible, #readings button:focus-visible, #tabs button:focus-visible, #ribbon:focus-visible
+  .nav a:focus-visible, #menu a:focus-visible, #darkSwitch:focus-visible, .hidbtn:focus-visible, .res a:focus-visible, .readings button:focus-visible, #tabs button:focus-visible, #ribbon:focus-visible
     { outline: 3px solid var(--blue); outline-offset: -3px; }
 
   /* ---- one service: the text, then its resources ---- */
@@ -137,11 +137,11 @@
   .refrow, .tabrow { scroll-margin-top: 10px; }
   .svc { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; min-height: 44px; margin: -8px 0 4px; font-size: var(--small); }
   .svc p { margin: 0; font-weight: 700; }
-  #readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-  #readings button { font: inherit; font-size: var(--small); letter-spacing: 0; line-height: 1.25; min-height: 46px; padding: 4px 2px; color: var(--blue);
+  .readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .readings button { font: inherit; font-size: var(--small); letter-spacing: 0; line-height: 1.25; min-height: 46px; padding: 4px 2px; color: var(--blue);
                      background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-  #readings button[aria-pressed="true"] { color: var(--bg); background: var(--blue); border-color: var(--blue); font-weight: 700; }
-  @media (max-width: 350px) { #readings button { font-size: var(--tiny); } }
+  .readings button[aria-pressed="true"] { color: var(--bg); background: var(--blue); border-color: var(--blue); font-weight: 700; }
+  @media (max-width: 350px) { .readings button { font-size: var(--tiny); } }
   .refrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 4px; }
   #ref { display: block; margin: 0; font-size: var(--heading); }
   #ribbon { display: flex; align-items: center; gap: 8px; flex: none; min-height: 48px; padding: 0 2px 0 8px; font: inherit; font-size: var(--small);
@@ -149,12 +149,12 @@
   #ribbon[aria-busy] { opacity: .6; }
   .ribbon { width: 24px; height: 28px; }
   .ribbon path { fill: transparent; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; transition: fill .15s; }
-  #ribbon[aria-pressed="true"] .ribbon path, #readings .ribbon path { fill: var(--gold); }
-  #readings button[aria-pressed="true"] .ribbon path { stroke: var(--edge); }
+  #ribbon[aria-pressed="true"] .ribbon path, .readings .ribbon path { fill: var(--gold); }
+  .readings button[aria-pressed="true"] .ribbon path { stroke: var(--edge); }
   li a > .ribbon { position: absolute; top: -1px; right: 16px; }
   li a > .ribbon path { fill: var(--gold); }
-  #readings button { position: relative; }
-  #readings .ribbon { position: absolute; top: -3px; right: 5px; width: 12px; height: 15px; }
+  .readings button { position: relative; }
+  .readings .ribbon { position: absolute; top: -3px; right: 5px; width: 12px; height: 15px; }
   .sample { display: inline-block; margin: 0 0 10px; padding: 2px 8px; font-size: var(--tiny); color: var(--muted);
             border: 1px dashed var(--muted); border-radius: 4px; }
   #passage { font: var(--bible)/1.65 var(--book); letter-spacing: 0; max-width: 36em; }
@@ -415,6 +415,42 @@
   /* Room for the longest explanation, so the button under it stays put. */
   #hostSay { min-height: 5.6em; line-height: 1.4; }
   @media (min-width: 560px) { #hostSay { min-height: 4.2em; } }
+
+  /* ---- adding a link: a sheet that comes up from the bottom, with the reading showing above it ---- */
+  dialog.sheet { width: min(600px, 100%); max-width: none; max-height: calc(100dvh - 48px); margin: auto auto 0; padding: 0; overflow: hidden;
+                 border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px -12px var(--shade); }
+  dialog.sheet::backdrop { opacity: .6; }
+  dialog.sheet[open], .sheet form { display: flex; flex-direction: column; min-height: 0; }
+  /* On a short screen it scrolls. The line at the bottom shows only while there's more below. */
+  .sheetbody { flex: 0 1 auto; min-height: 0; padding: 20px 20px 0; overflow-y: auto; overscroll-behavior: contain;
+               background: linear-gradient(var(--card), var(--card)) bottom / 100% 10px no-repeat local, linear-gradient(transparent, var(--muted)) bottom / 100% 6px no-repeat; }
+  .sheetfoot { flex: none; padding: 2px 20px 16px; }
+  .sheetfoot .wide { margin: 0; }
+  .sheetfoot .err { margin: 0 0 10px; }
+  #addHold { margin: 10px 0 0; font-size: var(--tiny); text-align: center; color: var(--muted); }
+  #addTitle { margin-bottom: 14px; }
+  #addCard { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 4px 12px; margin: 0 0 14px; padding: 0 0 14px; border-bottom: 1px solid var(--line); line-height: 1.45; }
+  #addCard p { margin: 0; }
+  #addCardTitle { overflow-wrap: anywhere; }
+  #addEdit { margin: -12px 0; }
+  #addCard .addr { grid-column: 1 / -1; font-size: var(--tiny); color: var(--muted); overflow-wrap: anywhere; }
+  .addref { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  dialog .addref { margin: 0 0 8px; }
+  #addMine { flex: none; font-size: var(--tiny); color: var(--muted); }
+  .pick { position: relative; margin: 0 0 8px; }
+  .pick select { width: 100%; min-height: 44px; padding: 8px 40px 8px 10px; font: inherit; font-size: var(--body); color: var(--ink); background: var(--bg); text-overflow: ellipsis;
+                 border: 1px solid var(--muted); border-radius: 6px; appearance: none; -webkit-appearance: none; cursor: pointer; }
+  .pick svg { position: absolute; top: 12px; right: 10px; width: 20px; height: 20px; fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  #addReadings { margin: 0 0 14px; }
+  #addReadings button { background: var(--bg); }
+  #addReadings button[aria-pressed="true"] { background: var(--blue); }
+  @media (max-height: 640px) { dialog.sheet { max-height: calc(100dvh - 12px); } .sheetbody { padding-top: 16px; } #addTitle { margin-bottom: 10px; } .sheetfoot { padding-bottom: 12px; } #addHold { display: none; } }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.sheet[open] { animation: rise .28s cubic-bezier(.2, .8, .2, 1); }
+    dialog.sheet[open]::backdrop { animation: dim .28s; }
+    @keyframes rise { from { transform: translateY(100%); } }
+    @keyframes dim { from { opacity: 0; } }
+  }
 </style>
 </head>
 <body>
@@ -445,7 +481,7 @@
     <p class="status" id="serviceStatus">Loading…</p>
     <div id="serviceBody" hidden>
       <div class="svc"><p id="serviceName"></p></div>
-      <div id="readings" role="group" aria-label="Readings"></div>
+      <div id="readings" class="readings" role="group" aria-label="Readings"></div>
       <div class="refrow"><h2 id="ref"></h2><button type="button" id="ribbon" data-key="ribbon" aria-pressed="false"><span>My text</span><svg class="ribbon" viewBox="0 0 22 26" aria-hidden="true"><path d="M4 2h14v21l-7-6-7 6z"/></svg></button></div>
       <section id="text" aria-labelledby="ref">
         <p class="sample" id="sampleNote">Sample text. The ESV will go here.</p>
@@ -531,16 +567,34 @@
   </form>
 </dialog>
 
-<dialog id="addDialog" aria-labelledby="addTitle">
+<dialog id="addDialog" class="sheet" aria-labelledby="addTitle">
   <form method="dialog" novalidate>
-    <h2 id="addTitle">Add a resource</h2>
-    <label class="lab" for="addUrl">Paste a link</label>
-    <input type="url" id="addUrl" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="https://" aria-describedby="addErr">
-    <div id="addNameWrap" hidden><label class="lab" for="addName">Title</label>
-    <input type="text" id="addName" maxlength="300" autocomplete="off" aria-describedby="addErr"></div>
-    <p class="err" id="addErr" aria-live="polite"></p>
-    <p id="addSay"></p>
-    <div class="row"><button class="btn main" type="submit" id="addGo">Add</button><button class="btn quiet" type="button" data-close>Cancel</button></div>
+    <div class="sheetbody">
+      <button class="btn icon shut" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <h2 id="addTitle" tabindex="-1">Add a resource</h2>
+      <div id="addCard" hidden>
+        <p class="title" id="addCardTitle" aria-live="polite"></p>
+        <button class="btn quiet" type="button" id="addEdit">Edit</button>
+        <p class="addr" id="addCardUrl"></p>
+      </div>
+      <div id="addFields">
+        <label class="lab" for="addUrl">Paste a link</label>
+        <input type="url" id="addUrl" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="https://" aria-describedby="addErr">
+        <div id="addNameWrap" hidden><label class="lab" for="addName">Title</label>
+        <input type="text" id="addName" maxlength="300" autocomplete="off" aria-describedby="addErr"></div>
+      </div>
+      <div id="addPlace" hidden>
+        <p class="addref" aria-live="polite"><b id="addRef"></b><span id="addMine">Your text</span></p>
+        <div class="pick"><select id="addDay" aria-label="Service"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></div>
+        <div class="readings" id="addReadings" role="group" aria-label="Readings"></div>
+      </div>
+      <p id="addSay"></p>
+    </div>
+    <div class="sheetfoot">
+      <p class="err" id="addErr" aria-live="polite"></p>
+      <button class="btn main wide" type="submit" id="addGo">Add</button>
+      <p id="addHold" hidden></p>
+    </div>
   </form>
 </dialog>
 
@@ -566,6 +620,6 @@
   </form>
 </dialog>
 <noscript><p>This page needs JavaScript.</p></noscript>
-<script type="module" src="/app.js?v=49"></script>
+<script type="module" src="/app.js?v=50"></script>
 </body>
 </html>
