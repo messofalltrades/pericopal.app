@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=28";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=29";
 import { comments } from "./comments.js?v=2";
 
 const HANDLE = "pericopal.app";
@@ -2717,8 +2717,7 @@ function showMine() {
     body.textContent = "";
     if (!me) { signedOutNote(body); if (accountState !== "wait") body.append(...impressions.rest([])); return; }
     if (!colls) { body.append(el("p", "status", "Loading your sermons…")); return; }
-    const all = mySermons(), t = today(), first = impressions.next(all);
-    if (first) body.append(first);
+    const all = mySermons(), t = today();
     if (!all.length) {
       body.append(el("p", "status", "No sermons yet."));
       const p = el("p");

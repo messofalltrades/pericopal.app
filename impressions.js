@@ -406,14 +406,6 @@ export function impressions(site) {
 
   // ---- the rows that lead here ----
   let justHidden = null; // the text whose row was hidden a moment ago, so it can be undone
-  // On its own at the top of My sermons: a gold button.
-  function goldRow(title, small, href) {
-    const row = el("div", "gold"), a = el("a");
-    a.href = href;
-    a.append(el("b", null, title), small, svg(forward));
-    row.append(a);
-    return row;
-  }
   // First among the resources: a row like theirs, with a gold edge, and a gold arrow where they have
   // + because this one opens here. Hide is behind the three dots, where theirs is.
   const MORE = "fi";
@@ -446,7 +438,6 @@ export function impressions(site) {
     return row;
   }
   const sub = (lead, rest) => { const s = el("span"); if (lead) s.append(el("b", null, lead), " · "); s.append(rest); return s; };
-  const titleFor = e => begun(e) ? "Finish first impressions" : "Record first impressions";
   // Among the resources the title names the text, and follows it from reading to reading.
   const lead = e => `${begun(e) ? "Finish" : "Record"} your first impressions on `;
   const titleOn = (e, ref) => lead(e) + ref;
@@ -517,13 +508,6 @@ export function impressions(site) {
     const e = ofSermon(s);
     if (e?.done || !s.text || (!e && s.date < site.today())) return null;
     return offer(idOf(s.date, s.text), e, s.text, `#fi/s/${s.rkey}`).top;
-  }
-  // At the top of My sermons: the next sermon that doesn't have them yet.
-  function next(sermons) {
-    const { off, hidden } = store();
-    const s = off ? null : sermons.filter(x => x.text && x.date >= site.today() && !hidden[idOf(x.date, x.text)] && !ofSermon(x)?.done)
-      .sort((a, b) => a.date.localeCompare(b.date))[0];
-    return s ? goldRow(titleFor(ofSermon(s)), sub(s.text, s.day), `#fi/s/${s.rkey}`) : null;
   }
   // At the end of My sermons: first impressions with no sermon to open them from (the sermon was
   // deleted, or its text changed), and the way back for someone who hid the offer.
@@ -1234,5 +1218,5 @@ export function impressions(site) {
     if (parked && site.accountState() !== "wait" && ADDRESS.test(location.hash)) { parked = false; site.again(); }
     if (/\/page$/.test(location.hash) && on) signedIn?.();
   }
-  return { show, account, forReading, forMine, forSermon, loadPosts, next, rest, noteFor, workOn, dropPost, dropEntries, STORE };
+  return { show, account, forReading, forMine, forSermon, loadPosts, rest, noteFor, workOn, dropPost, dropEntries, STORE };
 }
