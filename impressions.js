@@ -246,6 +246,31 @@ export function sameText(a, b) {
   return near && x.runs.some(p => y.runs.some(q => p[0] <= q[1] && q[0] <= p[1]));
 }
 
+// Whether a title names this very text, wherever it is in the title and however it's punctuated:
+// "First Impressions on Luke 2:40-52" or "Luke 2:40–52: my first impressions". Optional verses can
+// be in or out. Verses that only overlap don't count: Mark 1:1-8 and Mark 1:4-11 are weeks apart.
+export function titleNames(title, ref) {
+  const verses = text => {
+    const v = versesOf(text), out = [];
+    for (const [a, b] of (v?.runs || []).sort((x, y) => x[0] - y[0])) {
+      const last = out[out.length - 1];
+      if (last && (a <= last[1] + 1 || a === (Math.floor(last[1] / 1000) + 1) * 1000 + 1)) last[1] = Math.max(last[1], b); // it goes straight on
+      else out.push([a, b]);
+    }
+    return out.length ? { book: v.book, key: out.join(" ") } : null;
+  };
+  const want = [ref, ref.replace(/\([^)]*\)/g, " ")].map(verses).filter(Boolean);
+  const flat = title.toLowerCase().replace(/[–—]/g, "-").replace(/\b20\d\d\b/g, "|").replace(/\s+/g, " "); // a year isn't a verse
+  if (!want.length) return plainRef(title).includes(plainRef(ref));
+  // A dash with spaces around it usually divides a title, but it can be a range too: "2:40 - 52".
+  return [flat.replace(/ -+ |: /g, "|"), flat.replace(/ - (?=\d)/g, "-").replace(/ -+ |: /g, "|")].some(t =>
+    [...t.matchAll(/[a-z0-9]+/g)].some(({ index: i }) => {
+      if (/^[a-z]/.test(t[i]) && /(^|\D)[1-3] ?$/.test(t.slice(0, i))) return false; // the "John" in "1 John"
+      const has = verses(t.slice(i).split("|")[0]);
+      return !!has && want.some(w => w.key === has.key && (w.book === has.book || (has.book.length > 2 && w.book.startsWith(has.book))));
+    }));
+}
+
 export function impressions(site) {
   const { $, el, button, link, toast, icon } = site;
   const say = text => { $("live").textContent = ""; requestAnimationFrame(() => { $("live").textContent = text; }); };
@@ -285,9 +310,10 @@ export function impressions(site) {
   const noteFor = s => { const e = ofSermon(s); return !e ? "" : e.post ? "First impressions posted" : e.done ? "First impressions recorded" : "First impressions started"; };
 
   // ---- earlier ones on the same text ----
-  // The ones in this browser, and the posts in the person's own account titled "First Impressions on
-  // (a text)", whether they wrote them here or in Leaflet.
+  // The ones in this browser, and the posts in the person's own account with "first impressions" and
+  // the text in the title, whether they wrote them here or in Leaflet.
   let posts = null; // { did, list, ready }
+  let looked = null; // whose posts have been looked for, found or not
   function loadPosts() {
     const me = site.me();
     if (!me) return Promise.resolve();
@@ -296,22 +322,30 @@ export function impressions(site) {
     return mine.ready = Promise.all([site.listRecords(me.pds, me.did, DOC, { fresh: true }), site.listRecords(me.pds, me.did, PUB, { fresh: true })]).then(([docs, pubs]) => {
       const at = new Map(pubs.map(p => [p.uri, p.value || {}]));
       mine.list = docs.flatMap(({ uri, value: v }) => {
-        const ref = (v?.title || "").match(/^\s*first impressions (?:on|of|for):? (.+)$/i)?.[1], pub = at.get(v?.site), base = pub?.url || (/^https:/.test(v?.site) ? v.site : null);
-        if (!ref || !versesOf(ref) || !base || !v.publishedAt) return [];
+        // A title that starts "First Impressions on" is all text after that. In any other, `ref` is empty and titleNames finds it.
+        if (!/first\s+impressions/i.test(v?.title || "")) return [];
+        const said = v.title.match(/^\s*first impressions (?:on|of|for):? (.+)$/i)?.[1] || "", ref = versesOf(said) ? said : "", pub = at.get(v?.site), base = pub?.url || (/^https:/.test(v?.site) ? v.site : null);
+        if (!base || !v.publishedAt) return [];
         try {
           const url = new URL(base.replace(/\/+$/, "") + (v.path || ""));
           return url.protocol !== "https:" ? [] : [{ uri, title: v.title.trim(), ref: ref.trim(), when: Date.parse(v.publishedAt), url: url.href, source: pub?.name || "Leaflet",
             where: /(^|\.)leaflet\.pub$/.test(url.hostname) || (pub && byLeaflet(pub)) ? "Leaflet" : url.hostname }];
         } catch (e) { return []; }
       });
-    }).catch(e => { console.warn("Earlier posts can't be loaded right now", e); if (posts === mine) posts = null; });
+    }).catch(e => { console.warn("Earlier posts can't be loaded right now", e); if (posts === mine) posts = null; })
+      .then(() => { looked = me.did; });
   }
+  // Posted already, from any device: the post is within 8 weeks of the day they're preaching it.
+  // The same text three years on is a new one.
+  const posted = (ref, date) => !!site.me() && posts?.did === site.me().did &&
+    posts.list.some(p => titleNames(p.title, ref) && Math.abs(p.when - Date.parse(date)) <= 56 * 864e5);
+  const looking = () => !!site.me() && looked !== site.me().did;
   // `own` is the one they're looking at, or the one behind the sermon. Newest first.
   function earlierOn(ref, own, before) {
     const kept = Object.values(store().entries).filter(e => begun(e) && (!own || keyOf(e) !== keyOf(own)));
     const uris = new Set([...kept, own].map(e => e?.post?.uri).filter(Boolean));
     return [...kept.filter(e => sameText(e.ref, ref)).map(asRow),
-      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && sameText(p.ref, ref)).map(p => ({ ...p, by: signedBy({}), key: `fi:${p.uri}`, href: p.url, away: true }))
+      ...(site.me() ? posts?.list || [] : []).filter(p => !uris.has(p.uri) && (p.ref ? sameText(p.ref, ref) : titleNames(p.title, ref))).map(p => ({ ...p, ref: p.ref || ref, by: signedBy({}), key: `fi:${p.uri}`, href: p.url, away: true }))
     ].filter(x => x.when <= before).sort((a, b) => b.when - a.when);
   }
   const asRow = e => ({ by: signedBy(e), key: `fi:${keyOf(e)}`, title: titleOf(e), source: e.post ? e.post.name || "Leaflet" : "Pericopal", when: startOf(e), ref: e.ref,
@@ -391,7 +425,7 @@ export function impressions(site) {
     const own = ofSermon(s), all = Object.values(store().entries), near = 120 * 864e5;
     const mine = all.filter(e => (begun(e) || e.done || e.post) && (e.base === s.base || (own && keyOf(e) === keyOf(own))));
     const away = e => !!e.post && e.post.uri.split("/")[2] !== did(), known = new Set(all.map(e => e.post?.uri));
-    const others = s.text ? (posts?.list || []).filter(p => !known.has(p.uri) && plainRef(p.ref) === plainRef(s.text) && Math.abs(p.when - Date.parse(s.date)) <= near) : [];
+    const others = s.text ? (posts?.list || []).filter(p => !known.has(p.uri) && titleNames(p.title, s.text) && Math.abs(p.when - Date.parse(s.date)) <= near) : [];
     return { entries: mine.filter(e => !away(e)), stay: mine.filter(away).length + others.length };
   }
   async function dropPost(e) {
@@ -491,11 +525,14 @@ export function impressions(site) {
     return out;
   }
   // Among a reading's resources. It's offered on the text they're preaching, or on every reading
-  // until they've picked one. Starting it picks that text, the way saving a resource does.
+  // until they've picked one. Starting it picks that text, the way saving a resource does. Once
+  // they've posted on a text, it isn't offered on that one. It waits for their posts to load, so it
+  // never shows and then goes away.
   function forReading(r, base) {
     const e = entryOf(r), s = site.sermonFor(base);
     if (e?.done) return { top: null, hidden: [] }; // it's in My resources
-    if (!begun(e) && (site.accountState() === "wait" || base.slice(0, 10) < site.today() || (s?.text && plainRef(s.text) !== plainRef(r.ref)))) return { top: null, hidden: [] };
+    if (!begun(e) && (site.accountState() === "wait" || base.slice(0, 10) < site.today() || (s?.text && plainRef(s.text) !== plainRef(r.ref)) ||
+      looking() || posted(r.ref, base.slice(0, 10)))) return { top: null, hidden: [] };
     const out = offer(idOf(base.slice(0, 10), r.ref), e, r.ref, addressOf(r), s?.text ? "" : "Adds to My sermons");
     if (!site.me() && !begun(e)) out.top?.querySelectorAll("a").forEach(a => a.addEventListener("click", ev => {
       ev.preventDefault();
@@ -506,7 +543,7 @@ export function impressions(site) {
   // On a sermon's own page, until they're finished. A past sermon only shows what was recorded.
   function forSermon(s) {
     const e = ofSermon(s);
-    if (e?.done || !s.text || (!e && s.date < site.today())) return null;
+    if (e?.done || !s.text || (!e && (s.date < site.today() || looking() || posted(s.text, s.date)))) return null;
     return offer(idOf(s.date, s.text), e, s.text, `#fi/s/${s.rkey}`).top;
   }
   // At the end of My sermons: first impressions with no sermon to open them from (the sermon was

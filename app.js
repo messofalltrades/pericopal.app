@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=29";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=30";
 import { comments } from "./comments.js?v=2";
 
 const HANDLE = "pericopal.app";
