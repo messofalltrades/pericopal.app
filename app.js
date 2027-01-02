@@ -1976,8 +1976,11 @@ function linkRow(it, ctx, canHide) {
   if (ctx.base || ctx.sermon) {
     const s = ctx.sermon ? mySermons().find(x => x.uri === ctx.sermon) : sermonFor(ctx.base);
     const saved = !!s && savedLinks(s, c.url).length > 0;
-    side.append(actButton("save", it, saved, saved ? "Saved to my sermon" : "Save to my sermon", title,
-      () => toggleSave(it, ctx), saved ? ICONS.check : ICONS.plus));
+    // Their own first impressions are in My resources without being saved, so there's nothing to add or take out.
+    side.append(s && ctx.own?.has(key) ? actButton("save", it, true, "In my sermon", title,
+      () => toast("You wrote these first impressions, so they're always in My resources."), ICONS.check)
+      : actButton("save", it, saved, saved ? "Saved to my sermon" : "Save to my sermon", title,
+        () => toggleSave(it, ctx), saved ? ICONS.check : ICONS.plus));
   }
   const open = moreFor === key;
   const dots = actButton("more", it, open, "More", title, () => { moreFor = open ? null : key; redraw(`more:${key}`); }, ICONS.dots);
@@ -2472,6 +2475,7 @@ async function showService(pack, rkey, keep) {
   function resources() {
     const tabs = $("tabs"), body = $("resources"), mine = mineParts(), n = mine.fi.n + mine.saved.length;
     const all = loaded ? [...loaded.list, ...loaded.extra] : [];
+    ctx.own = new Set(mine.fi.urls.map(urlKey));
     const count = loaded ? ` (${all.length})` : "";
     tabs.textContent = "";
     [`Resources${count}`, `My resources${mine.s || n ? ` (${n})` : ""}`].forEach((text, i) => {
