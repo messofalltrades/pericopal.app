@@ -2,7 +2,7 @@
 // Everything a person saves goes to their own account, in Semble's published record
 // formats (network.cosmik.*). There is no server and no database behind this page.
 
-import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=27";
+import { impressions as startImpressions, ADDRESS } from "./impressions.js?v=28";
 import { comments } from "./comments.js?v=2";
 
 const HANDLE = "pericopal.app";
@@ -1517,8 +1517,8 @@ function plainRef(ref) {
   return before + verses.replace(/(\d)[a-d]\b/g, "$1").split(/[\s,;()]+/).filter(Boolean).join(",");
 }
 // The same text at ESV.org, for when its words can't be shown here.
-function esvOrg(ref) {
-  return link("ESV.org", `https://www.esv.org/${encodeURIComponent(plainRef(ref.split(" or ")[0]))}/`, true);
+function esvOrg(ref, text = "ESV.org") {
+  return link(text, `https://www.esv.org/${encodeURIComponent(plainRef(ref.split(" or ")[0]))}/`, true);
 }
 // The text read aloud, in Crossway's own player, which plays just these verses. An "or" has one for each text.
 // The player's address is written the way esv.org/resources/audio-player shows it: Psalm+118%3A1%2C+5%2C+8
@@ -1530,6 +1530,9 @@ function listenTo(ref) {
     return a;
   });
 }
+
+// Why there are no words, said simply. 429 is the Worker holding back to stay within Crossway's limits.
+const why = e => e?.status === 429 ? "Pericopal is experiencing heavy traffic at the moment." : "The text can't be shown at the moment.";
 
 // ---- hidden resources: { urlKey: when }, kept in this browser ----
 // The name is from when these were read and played marks. Keeping it means anything marked then is hidden now.
@@ -2314,8 +2317,8 @@ async function showService(pack, rkey, keep) {
     }, e => {
       console.error(e);
       if (!still()) return;
-      const p = el("p", "status", "The text can't be shown here right now. You can read it at ");
-      p.append(esvOrg(r.ref), ", or at the links below.");
+      const p = el("p", "status", `${why(e)} `);
+      p.append(esvOrg(r.ref, "Open this text at ESV.org"), ".");
       put(p);
     });
   }
@@ -2614,7 +2617,7 @@ async function mayPost() {
 const impressions = startImpressions({
   $, el, button, link, toast, icon, ICONS, sure, redraw, showOnly, askSignIn, shareLink, useSample,
   today, readingsOf, mySermons, listRecords, call, inLine, readingById,
-  readOn, esvOrg, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
+  readOn, esvOrg, why, linksFor: async t => t.rkey ? (await loadItems(readingUri(t.rkey))).items : [],
   more: (...set) => set.length ? moreFor = set[0] : moreFor,
   me: () => me, accountState: () => accountState, live: token => token === detailToken, again: () => route(),
   sermonFor, mayPost, sharesByMenu, talk,

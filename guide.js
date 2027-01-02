@@ -28,9 +28,11 @@ const chapter = id => Math.floor(id / 1000) % 1000, verse = id => id % 1000;
 async function esv(query = "", wait = 20000) {
   const r = await fetch(`${ESV_URL}/p/${location.pathname.split("/")[2]}${query}`, { signal: AbortSignal.timeout(wait) });
   const body = await r.json();
-  if (!r.ok) throw new Error(body.error || "The text can't be loaded right now.");
+  if (!r.ok) throw Object.assign(new Error(body.error || "The text can't be loaded right now."), { status: r.status });
   return body;
 }
+// Why there are no words, said simply. 429 is the Worker holding back to stay within Crossway's limits.
+const why = e => e?.status === 429 ? "Pericopal is experiencing heavy traffic at the moment." : "The text can't be shown at the moment.";
 // A verse or passage at ESV.org: beside its words, or in their place when they can't be shown.
 const atEsvOrg = (ref, text) => link(`https://www.esv.org/${encodeURIComponent(ref.replace("–", "-"))}/`, text);
 // Crossway's text with its "[41]" verse numbers, or without them for a single verse.

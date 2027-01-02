@@ -60,7 +60,7 @@ def load(path):
         out[vid(f[0])].append((vid(ends[0]), vid(ends[-1])))
     return out
 
-VERSION = 8  # of parallels.css and parallels.js; raise it when either changes
+VERSION = 9  # of parallels.css and parallels.js; raise it when either changes
 MAIN = """<main id="map"><p class="status">Loading…</p></main>
 <footer id="foot"></footer>
 <section id="panel" aria-live="polite" hidden></section>"""

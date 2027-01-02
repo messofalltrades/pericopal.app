@@ -16,7 +16,7 @@ from build_parallels import COUNTS, HERE, NAMES, reading
 from guide import slug, write
 
 OUT = os.path.join(HERE, "..", "concord")
-VERSION = 2  # of concord.css and concord.js; raise it when either changes
+VERSION = 3  # of concord.css and concord.js; raise it when either changes
 BOOKS = dict(AC="Augsburg Confession", Ap="Apology", SA="Smalcald Articles", Tr="Treatise", SC="Small Catechism",
              LC="Large Catechism", Ep="Epitome", SD="Solid Declaration")
 # These few cite a psalm by its Latin verse number. Filed under the verse they quote, which is what

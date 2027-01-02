@@ -656,7 +656,7 @@ export function impressions(site) {
     } catch (e) {
       console.error(e);
       of.failed = e.status === 400 || e.status === 404 ? "Couldn't find that text. Check the reference and try again."
-        : "The text can't be shown here right now. You can still answer the questions.";
+        : `${site.why(e)} You can still answer the questions.`;
       of.notFound = e.status === 400 || e.status === 404;
     }
     of.loading = false;
@@ -747,11 +747,13 @@ export function impressions(site) {
     const h = el("h2", "firef", entry.ref);
     body.tabIndex = 0;
     body.setAttribute("aria-label", "The text");
-    body.append(h, el("p", "fihint", "Tap a verse to underline it."));
+    const hint = el("p", "fihint", "Tap a verse to underline it.");
+    hint.hidden = !!on.failed; // no words, so nothing to underline
+    body.append(h, hint);
     if (site.useSample) body.append(sampleNote());
     body.append(passage);
     drawText(passage, true);
-    whenText(() => { h.textContent = entry.ref; drawText(passage, true); });
+    whenText(() => { h.textContent = entry.ref; hint.hidden = !!on.failed; drawText(passage, true); });
 
     const fold = el("button", "fifold"), count = el("span"), bars = el("div", "fibars"), q = el("label", "fiq"), a = el("textarea"), acts = el("div", "fiacts");
     fold.type = "button";

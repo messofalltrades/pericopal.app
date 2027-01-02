@@ -18,7 +18,7 @@ const tint = o => o < 39 ? "var(--blue)" : "var(--gold)";
 const said = n => `${n} passage${n === 1 ? "" : "s"}`;
 const distinct = list => new Set(list.map(l => `${l.a}-${l.z}`)).size;
 
-let data, links, text = [], stretches = null, many = false;
+let data, links, text = [], stretches = null, many = false, trouble = ""; // trouble: why the reading's words aren't here
 const state = { zoom: null, verse: null, book: null };
 
 const label = i => many ? `${chapter(data.v[i])}:${verse(data.v[i])}` : `${verse(data.v[i])}`;
@@ -285,9 +285,9 @@ function fill(found) {
   const at = state.verse, ref = at === null ? data.ref : refName(data.v[at], data.v[at]);
   panel.title.replaceChildren(el("span", null, at === null ? BOOKS[state.book] : ref));
   if (text.length) panel.title.append(SAMPLE ? el("small", null, "(sample)") : atEsvOrg(ref, "(ESV)"));
-  if (at !== null) panel.body.replaceChildren(text[at] ? words(el("p"), text[at], false) : el("p", null, atEsvOrg(ref, "Read it at ESV.org")));
-  else panel.body.replaceChildren(...[...new Set(found.map(l => l.i))].sort((a, b) => a - b)
-    .map(i => el("p", "line", el("b", null, label(i)), text[i] ? words(el("span"), text[i], false) : atEsvOrg(refName(data.v[i], data.v[i]), "Read it at ESV.org"))));
+  if (at !== null) panel.body.replaceChildren(text[at] ? words(el("p"), text[at], false) : el("p", "status", `${trouble} `, atEsvOrg(ref, "Open this verse at ESV.org")));
+  else panel.body.replaceChildren(text.length ? "" : el("p", "status", trouble), ...[...new Set(found.map(l => l.i))].sort((a, b) => a - b)
+    .map(i => el("p", "line", el("b", null, label(i)), text[i] ? words(el("span"), text[i], false) : atEsvOrg(refName(data.v[i], data.v[i]), "Open this verse at ESV.org"))));
   panel.body.scrollTop = 0;
   clearTimeout(settling);
   const ask = asking();
@@ -337,14 +337,15 @@ async function open(found) {
   sheet.showModal();
   try {
     // Without the words, the references are still here, and each opens at ESV.org.
+    let reason = "";
     const texts = SAMPLE ? new Map(found.map(l => [nameOf(l), "This is sample text standing in for the ESV, about the length of one verse."]))
-      : await passages(found, ask).catch(e => console.warn(e));
-    body.replaceChildren(texts ? "" : el("p", "status", "The words can't be shown right now. Tap a reference to read it at ESV.org."));
+      : await passages(found, ask).catch(e => { console.warn(e); reason = why(e); });
+    body.replaceChildren(texts ? "" : el("p", "status", `${reason} Tap a passage to open it at ESV.org.`));
     const most = Math.max(...found.map(l => found.filter(x => x.i === l.i).length)), step = Math.min(5, 40 / most), inset = 52 + (most - 1) * step;
     for (const i of [...new Set(found.map(l => l.i))].sort((a, b) => a - b)) {
       const items = found.filter(l => l.i === i).sort((a, b) => a.a - b.a);
       const own = el("div", "own", at === null ? el("h3", null, refName(data.v[i], data.v[i])) : null);
-      own.append(text[i] ? words(el("p"), text[i], false) : el("p", null, atEsvOrg(refName(data.v[i], data.v[i]), "Read it at ESV.org")));
+      own.append(text[i] ? words(el("p"), text[i], false) : el("p", null, atEsvOrg(refName(data.v[i], data.v[i]), "Open this verse at ESV.org")));
       // The threads run down the margin side by side. The nearest passage takes the one on the
       // right, so none of them cross.
       const lane = k => inset - 32 - k * step;
@@ -476,7 +477,7 @@ async function start() {
     const got = SAMPLE ? { verses: data.v.map((_, i) => ({ text: "This is sample text standing in for a verse of the reading.", section: i % 9 === 0, paragraph: i % 4 === 0 })) } : await esv();
     marks = got.verses;
     text = got.verses.map(v => v.text);
-  } catch (e) { console.warn(e); } // the map still works, with links in place of the words
+  } catch (e) { console.warn(e); trouble = why(e); } // the map still works, with links in place of the words
   if (data.v.length > LIMIT) stretches = cut(marks);
   $("map").replaceChildren(board.svg, board.verse, board.book);
   $("panel").append(el("div", "bar", panel.title, act("icon", "Previous", icon("M15 5l-7 7 7 7"), () => next(-1)), act("icon", "Next", icon("M9 5l7 7-7 7"), () => next(1)),

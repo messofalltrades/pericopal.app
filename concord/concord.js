@@ -80,9 +80,9 @@ function page({ i, at: places }, label) {
     ...(SAMPLE ? ["The verse is sample text, not the ESV."] : ["The verse is from the ESV® Bible, © Crossway. ", terms, "."])));
   const section = el("section", "page", el("div", "own", own), list);
   section.setAttribute("aria-label", `Verse ${label}`);
-  section.fill = text => {
+  section.fill = (text, trouble) => {
     own.lastChild.remove();
-    if (!text) return own.append(atEsvOrg(ref, "Read it at ESV.org"));
+    if (!text) return own.append(el("span", "wait", `${trouble} `), atEsvOrg(ref, "Open this verse at ESV.org"));
     words(own, text, false);
     own.append(" ", SAMPLE ? el("span", "wait", "(sample)") : atEsvOrg(ref, "(ESV)"));
   };
@@ -112,9 +112,9 @@ async function start() {
     if (e.cancelable && box.scrollLeft <= 0 && x > Math.abs(y)) e.preventDefault();
   }, { passive: false });
   new ResizeObserver(() => box.scrollTo({ left: at * box.clientWidth, behavior: "instant" })).observe(box);
-  let text = [];
+  let text = [], trouble = "The text can't be shown at the moment.";
   try { text = SAMPLE ? data.v.map(() => "This is sample text standing in for a verse of the reading, about as long as most verses are.") : (await esv()).verses.map(v => v.text); }
-  catch (e) { console.warn(e); }
-  data.c.forEach(({ i }, k) => box.children[k].fill(text[i]));
+  catch (e) { console.warn(e); trouble = why(e); }
+  data.c.forEach(({ i }, k) => box.children[k].fill(text[i], trouble));
 }
 start().catch(e => { console.warn(e); box.replaceChildren(el("p", "status", "This page can't be loaded right now.")); });
