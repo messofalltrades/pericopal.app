@@ -1181,13 +1181,13 @@ function backers(it, ctx) {
   return who.size;
 }
 // Everyone counted in "Saved by 3 people": whoever has the link in a sermon on this text and
-// whoever recommends it, each once. Whoever added it isn't counted, because the row already says
-// so: "Added by". Pericopal's own account isn't a person. In My resources, it.listed is the same
-// link as the reading lists it, which knows who added it.
+// whoever recommends it, each once. Whoever added it isn't counted unless they recommend it too.
+// Pericopal's own account isn't a person. In My resources, it.listed is the same link as the
+// reading lists it, which knows who added it.
 function savedBy(it, ctx, fans) {
   const as = it.listed || it, who = new Set([...others(ctx.uses, urlKey(it.card.content.url)), ...fans, ...(as.from ? [] : as.savers)]);
   if (iUse(it, ctx)) who.add(me.did);
-  who.delete(as.adder);
+  if (!fans.has(as.adder)) who.delete(as.adder);
   who.delete(DID);
   return who;
 }
@@ -1337,8 +1337,8 @@ function drawAdd() {
   $("addSay").replaceChildren(...(out ? [accountState === "wait" ? "Loading your account…" : accountState === "error" ? "Your account didn't load, so this can't be added yet."
       : "Sign in to add it. This link will still be here when you come back."]
     : a.listed ? ["It's in the resources for ", whole(), kept ? ", and it's saved to your sermon." : ". You can still save it to your sermon."]
-    : !ref ? [`Everyone preaching that reading will see it, with your name.${care}`]
-    : ["Everyone preaching ", whole(), " will see it, with your name", ...(a.ctx ? [`.${care}`] : s ? [`, and it's saved to your sermon.${care}`]
+    : !ref ? [`Everyone preaching that reading will see it.${care}`]
+    : ["Everyone preaching ", whole(), " will see it", ...(a.ctx ? [`.${care}`] : s ? [`, and it's saved to your sermon.${care}`]
       : [". It's also saved to My sermons, with ", whole(), ` marked as your text.${care}`])]));
   const go = $("addGo");
   a.go = out ? (accountState === "error" ? "Try again" : accountState === "wait" ? "Add" : "Sign in") : kept ? "Done" : a.listed ? "Save to my sermon" : "Add";
@@ -1953,22 +1953,21 @@ function linkRow(it, ctx, canHide) {
   main.append(el("span", "title", title), ...(author ? [el("span", "author", author)] : []), src);
   if (desc) main.append(el("span", "desc", desc));
 
-  // Where it's listed if that's another reading, who added it, how many saved it, and who
+  // Where it's listed if that's another reading, whether they added it, how many saved it, and who
   // recommends it, on one line. The last two are for this page's text.
   const note = el("span", "note"), say = text => note.append(note.childNodes.length ? ` · ${text}` : text);
   const canRecommend = !it.whole && !isLogos(c.url) && hostOf(c.url) !== "biblegateway.com";
   const mine = canRecommend && ctx.logos && myRecs(c.url, ctx.logos).length > 0;
-  // Putting a link in the reading's collection again, as people can on Semble, says the same
-  // thing as Recommend, so both show as recommending it.
-  const again = ctx.sermon || it.mixed || it.from ? [] : it.savers.filter(d => d !== DID);
-  const fans = new Set([...(mine ? [me.did] : []), ...again, ...(canRecommend && ctx.logos ? others(ctx.recs, key) : [])]);
-  fans.delete(it.adder);
+  // Only recommending puts someone's name on a link. Adding one doesn't, here or on Semble, so the
+  // row says who added it only to the person who did. Their own sermon's rows leave them out.
+  const own = ctx.sermon || it.mixed, fans = new Set([...(mine ? [me.did] : []), ...(canRecommend && ctx.logos ? others(ctx.recs, key) : [])]);
   if (it.from) say(`From the ${it.from}`);
-  if (again.includes(it.adder) || (it.from && it.adder !== DID)) { say("Added by "); byline(note, [it.adder]); }
+  if (me && me.did !== DID && !own && it.savers.includes(me.did)) { say("Added by "); byline(note, [me.did]); }
   // Shows once someone else has saved it, and waits for the counts so it never reads low.
   const who = ctx.uses ? [...savedBy(it, ctx, fans)] : [];
   if (who.some(d => d !== me?.did)) say(`Saved by ${who.length === 1 ? "1 person" : `${who.length} people`}`);
-  if (fans.size) { say("Recommended by "); byline(note, [...fans]); }
+  const named = [...fans].filter(d => !own || d !== me?.did);
+  if (named.length) { say("Recommended by "); byline(note, named); }
   if (note.childNodes.length) main.append(note);
   a.append(main);
 
