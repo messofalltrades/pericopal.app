@@ -1501,21 +1501,34 @@ const hostOf = u => (webUrl(u)?.hostname || "").replace(/^www\./, "");
 const isLogos = u => /(^|\.)(ref\.ly|logos\.com)$/.test(hostOf(u));
 const logosLinks = items => items.filter(it => !it.sub && it.savers.includes(DID) && isLogos(it.card.content.url)).reverse();
 const logosOf = items => logosLinks(items)[0]?.card.content.url || null;
-// Where else to read a text. Logos comes from the reading's own links, so it's missing until they load.
+// Where else to read or hear a text. Logos comes from the reading's own links, so it's missing until they load.
 function readOn(ref, own = []) {
   const logos = logosLinks(own);
   return [...logos.map(it => {
     const which = (it.card.content.metadata?.title || "").match(/^(.+?\d) \(/)?.[1];
     return link(logos.length > 1 && which ? `Logos: ${which}` : "Logos", webUrl(it.card.content.url).href, true);
-  }), link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(ref)}&version=ESV`, true)];
+  }), link("Bible Gateway", `https://www.biblegateway.com/passage/?search=${encodeURIComponent(ref)}&version=ESV`, true), ...listenTo(ref)];
 }
 
-// The same text at ESV.org, for when its words can't be shown here. Optional and half verses are
-// included, as they are in the text: "Isaiah 30:(8–14) 15–17" opens 30:8-14,15-17.
+// A reference as ESV.org reads it. Optional and half verses are included, as they are in the text:
+// "Isaiah 30:(8–14) 15–17" is 30:8-14,15-17.
+function plainRef(ref) {
+  const [, before, verses] = ref.replace(/[–—]/g, "-").match(/^([^:]*:)(.*)$/) || [null, ref, ""];
+  return before + verses.replace(/(\d)[a-d]\b/g, "$1").split(/[\s,;()]+/).filter(Boolean).join(",");
+}
+// The same text at ESV.org, for when its words can't be shown here.
 function esvOrg(ref) {
-  const [, before, verses] = ref.split(" or ")[0].replace(/[–—]/g, "-").match(/^([^:]*:)(.*)$/) || [null, ref, ""];
-  const open = before + verses.replace(/(\d)[a-d]\b/g, "$1").split(/[\s,;()]+/).filter(Boolean).join(",");
-  return link("ESV.org", `https://www.esv.org/${encodeURIComponent(open)}/`, true);
+  return link("ESV.org", `https://www.esv.org/${encodeURIComponent(plainRef(ref.split(" or ")[0]))}/`, true);
+}
+// The text read aloud, in Crossway's own player, which plays just these verses. An "or" has one for each text.
+// The player's address is written the way esv.org/resources/audio-player shows it: Psalm+118%3A1%2C+5%2C+8
+function listenTo(ref) {
+  return ref.split(" or ").map((text, i, all) => {
+    const a = link(all.length > 1 ? `Listen: ${text}` : "Listen",
+      `https://www.esv.org/audio-player/${encodeURIComponent(plainRef(text).replace(/,/g, ", ")).replace(/%20/g, "+")}/`, true);
+    a.setAttribute("aria-label", `Listen to ${text} on ESV.org`);
+    return a;
+  });
 }
 
 // ---- hidden resources: { urlKey: when }, kept in this browser ----
